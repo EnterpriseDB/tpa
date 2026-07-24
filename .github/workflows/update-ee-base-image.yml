@@ -1,0 +1,28 @@
+name: Update EE Base Image
+
+on:
+  workflow_call:
+    inputs:
+      ee_base_image:
+        type: string
+        description: 'EE base image tag'
+        required: false
+        default: 'ghcr.io/example/ee-base:latest'
+      ee_version:
+        type: string
+        description: 'EE version'
+        required: false
+        default: 'stable'
+
+jobs:
+  hold-base:
+    runs-on: ubuntu-latest
+    outputs:
+      ee_base_image: ${{ steps.set-vars.outputs.ee_base_image }}
+      ee_version: ${{ steps.set-vars.outputs.ee_version }}
+    steps:
+      - name: Set base image outputs
+        id: set-vars
+        run: |
+          echo "ee_base_image=${{ inputs.ee_base_image }}" >> $GITHUB_OUTPUT
+          echo "ee_version=${{ inputs.ee_version }}" >> $GITHUB_OUTPUT
