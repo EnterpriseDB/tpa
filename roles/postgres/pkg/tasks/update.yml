@@ -93,6 +93,22 @@
   - upgrade_from|int == 4
   - target_bdr_version is version('4','>')
 
+# PGD6 merges pgd-cli into the core bdr extension package (see the
+# comment in pgdcli/pkg/tasks/list-packages.yml), so the unversioned v1
+# CLI package (installed alongside BDR4) conflicts with it and blocks
+# the install below. Stepping through PGD5 first avoids this because
+# the 4-to-5 upgrade already bumps the CLI to the versioned edb-pgd5-cli
+# package name, which doesn't conflict -- this only bites a direct
+# BDR4-to-6 jump, where the unversioned package is still present.
+- name: Remove legacy unversioned pgd-cli package when upgrading straight to BDR6
+  package:
+    name: edb-pgd-cli
+    state: absent
+  when:
+  - "'bdr' in role"
+  - upgrade_from|int == 4
+  - target_bdr_version is version('6', '>=')
+
 - name: BDR5 package removal
   block:
   - name: Fetch pgdcli-related packages

@@ -61,6 +61,23 @@
   loop_control:
     loop_var: subcommand
 
+# The subcommands above are diagnostic-only by default (ignore_errors
+# means a failure is logged but doesn't stop the caller), since this
+# task is also used for best-effort logging in places where a failure
+# may be expected (e.g. mid-upgrade). Callers that need this to be an
+# actual pass/fail gate -- e.g. a pre/post-upgrade cluster health check
+# -- can pass fail_on_unhealthy: true.
+- name: Fail if any pgd-cli subcommand reported an error
+  assert:
+    that:
+      pgd_subcommand.results|selectattr('failed', 'true')|list is empty
+    fail_msg: >-
+      One or more 'pgd' subcommands failed:
+      {{ pgd_subcommand.results|selectattr('failed', 'true')
+         |map(attribute='subcommand')|list }}
+  when:
+    fail_on_unhealthy|default(false)
+
 # TODO It would be remarkably nice to log the above via output.yml only
 # if we were running under `tpaexec test` (and not, say, when included
 # from upgrade.yml). But that's something we can do later.
