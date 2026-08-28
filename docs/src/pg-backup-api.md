@@ -19,6 +19,22 @@ cluster_vars:
 Note that pg-backup-api is only available via EDB's package repositories
 and therefore requires a valid subscription.
 
+## PG Backup API listen port
+
+The apache proxy listens on port 443 by default. If the same instance
+also has the `pem-server` role, PEM's own apache configuration
+(`pem_server_ssl_port`, also 443 by default) would otherwise collide
+with it, so pg-backup-api defaults to port 8443 instead in that case.
+
+You can set `pg_backup_api_ssl_port` explicitly under `cluster_vars` (or
+per-instance `vars`) to use a different port:
+
+```yaml
+cluster_vars:
+  enable_pg_backup_api: true
+  pg_backup_api_ssl_port: 8443
+```
+
 ## PG Backup API package version
 
 By default, TPA installs the latest available version of pg-backup-api.
