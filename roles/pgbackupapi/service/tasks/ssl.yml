@@ -39,6 +39,11 @@
     ssl_dir: "{{ pg_backup_api_ssl_dir }}"
     ssl_service: "{{ pg_backup_api_ssl_service }}"
     check_result_varname: "pgbapi"
+    # Without this, a node that already has the legacy
+    # /etc/tpa/{{ cluster_name }}.crt (any postgres-role node) would
+    # get that certificate here instead of pg-backup-api's own,
+    # matching etcd/patroni/haproxy/pgbouncer/harp/pgd_proxy.
+    legacy_ssl_enabled: false
 
 # Generate a client certificate
 - name: Generate client SSL artifacts by default
