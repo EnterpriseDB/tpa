@@ -17,24 +17,53 @@
         | items2dict(key_name=0, value_name=1)
       }}
 
+- name: Extract -o registration options
+  set_fact:
+    pem_o_opts: >-
+      {{ pemagent_registration_opts
+         | default([])
+         | list
+         | select('match', '^-o ')
+         | map('regex_replace', '^-o\s+', '')
+         | list
+      }}
+
+- name: Fail on malformed -o registration options
+  assert:
+    that: "'=' in item"
+    fail_msg: >-
+      Malformed pemagent_registration_opts entry '-o {{ item }}':
+      expected '-o key=value'.
+    quiet: true
+  loop: "{{ pem_o_opts }}"
+  loop_control:
+    label: "{{ item }}"
+
 - name: Parse -o registration options into a dict
   set_fact:
-    pem_opts: "{{ pem_opts | default({}) | combine({item.split('=')[0]: item.split('=')[1]}) }}"
-  loop: >-
-    {{ pemagent_registration_opts
-       | default([])
-       | list
-       | select('match', '^-o ')
-       | map('regex_replace', '^-o\s+', '')
-       }}
+    pem_opts: >-
+      {{ pem_opts | default({})
+         | combine({item.split('=', 1)[0]: item.split('=', 1)[1]})
+      }}
+  loop: "{{ pem_o_opts }}"
+  loop_control:
+    label: "{{ item }}"
 
+# Some pemworker --long-option flags are persisted to agent.cfg under a
+# different name than the dash-to-underscore transform of the flag itself
+# (e.g. --enable-heartbeat-connection is stored as heartbeat_connection,
+# not enable_heartbeat_connection). List any such exceptions here.
 - name: Parse other registration options flags into a dict
+  vars:
+    pem_opt_key_aliases:
+      enable_heartbeat_connection: heartbeat_connection
+    raw_key: "{{ item | regex_replace('^--', '') | regex_replace(' .*', '') | replace('-', '_') }}"
   set_fact:
     pem_opts: >-
       {{ pem_opts | default({})
          | combine({
-             (item | regex_replace('^--', '') | regex_replace(' .*', '') | replace('-', '_')):
-             (item.split(' ')[1] if ' ' in item else 'true')
+             (pem_opt_key_aliases[raw_key] | default(raw_key)):
+             (item.split(' ', 1)[1] if ' ' in item else 'true')
            })
       }}
   loop: >-

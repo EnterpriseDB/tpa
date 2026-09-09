@@ -5,8 +5,8 @@ pem_port={{ pem_agent_final_cfg.pem_port }}
 agent_id={{ pem_agent_final_cfg.agent_id }}
 agent_ssl_key={{ pem_agent_final_cfg.agent_ssl_key }}
 agent_ssl_crt={{ pem_agent_final_cfg.agent_ssl_crt }}
-{% if ssl_ca_file is defined or pem_agent_final_cfg.ca_file is defined %}
-ca_file={{ ssl_ca_file|default(pem_agent_final_cfg.ca_file) }}
+{% if pem_agent_final_cfg.ca_file | default('') != '' %}
+ca_file={{ pem_agent_final_cfg.ca_file }}
 {% endif %}
 log_level={{ pem_agent_final_cfg.log_level }}
 log_location={{ pem_agent_final_cfg.log_location }}
@@ -27,13 +27,10 @@ connection_lifetime={{ pem_agent_final_cfg.connection_lifetime }}
 allow_batch_probes={{ pem_agent_final_cfg.allow_batch_probes }}
 heartbeat_connection={{ pem_agent_final_cfg.heartbeat_connection }}
 enable_nagios={{ pem_agent_final_cfg.enable_nagios }}
-{% if pem_agent_final_cfg.batch_script_user is defined %}
+{% if pem_agent_final_cfg.batch_script_user | default('') != '' %}
 batch_script_user={{ pem_agent_final_cfg.batch_script_user }}
 {% endif %}
-{% if pem_agent_final_cfg.batch_script_dir is defined %}
+{% if pem_agent_final_cfg.batch_script_dir | default('') != '' %}
 batch_script_dir={{ pem_agent_final_cfg.batch_script_dir }}
-{% endif %}
-{% if pem_agent_final_cfg.enable_heartbeat_connection is defined %}
-enable_heartbeat_connection={{ pem_agent_final_cfg.enable_heartbeat_connection }}
 {% endif %}
 {{ barman_configuration.stdout|default('') }}
