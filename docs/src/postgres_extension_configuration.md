@@ -74,5 +74,4 @@ entries to shared_preload_libraries.
 - postgis
 - pgaudit
 - passwordcheck
-- pgfs
-- pgaa
+- pgaa (requires `pgfs` to be listed as well)

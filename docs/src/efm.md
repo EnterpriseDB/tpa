@@ -35,7 +35,7 @@ in however they want. TPA will override the default settings for
 `auto.allow.hosts` and `stable.nodes.file` to simplify adding agents
 to the cluster.
 
-See the [EFM documentation](https://www.enterprisedb.com/docs/efm/latest/)
+See the [EFM documentation](/efm/latest/)
 for more details on EFM configuration.
 
 ## efm_user_password_encryption
@@ -58,7 +58,7 @@ efm_user_password_encryption: 'scram-sha-256' # or can be set to `md5`
 You can use `efm_conf_settings` to set specific parameters.
 These must be written as entries in an Ansible dictionary, in `key: value` form
 
-See the [documentation on the `efm.properties` file](https://www.enterprisedb.com/docs/efm/latest/04_configuring_efm/01_cluster_properties/)
+See the [documentation on the `efm.properties` file](/efm/latest/04_configuring_efm/01_cluster_properties/)
 for details on which settings can be configured.
 
 ```yaml
@@ -83,7 +83,7 @@ cluster_vars:
 ```
 
 This way, EFM will create the `efm` user with the minimum privileges required for EFM to operate (see [the EFM 
-documentation](https://www.enterprisedb.com/docs/efm/latest/installing/prerequisites/#ensure-that-the-database-user-has-sufficient-privileges)).
+documentation](/efm/latest/installing/prerequisites/#ensure-that-the-database-user-has-sufficient-privileges)).
 You can change EFM's user privileges by switching this variable from `true` to `false` and viceversa
 via `tpaexec deploy`.
 
@@ -97,8 +97,8 @@ cluster_vars:
   efm_autostart_db: true
 ```
 
-TPA will modify the systemd service files for Postgres, Postgres monitor and EFM in a way that EFM will start before Postgres, as well as modifying the value of [auto.resume.startup.period](https://www.enterprisedb.com/docs/efm/latest/04_configuring_efm/01_cluster_properties/#auto_resume_startup_period) to 1 (must be different than 0), which aligns to EFM's prerequisites(see [the EFM 
-documentation](https://www.enterprisedb.com/docs/efm/latest/installing/prerequisites/#using-autostart-for-the-database-servers)).
+TPA will modify the systemd service files for Postgres, Postgres monitor and EFM in a way that EFM will start before Postgres, as well as modifying the value of [auto.resume.startup.period](/efm/latest/04_configuring_efm/01_cluster_properties/#auto_resume_startup_period) to 1 (must be different than 0), which aligns to EFM's prerequisites (see [the EFM 
+documentation](/efm/latest/installing/prerequisites/#using-autostart-for-the-database-servers)).
 
 ### EFM witness
 

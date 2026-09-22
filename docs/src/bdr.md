@@ -13,7 +13,7 @@ You must have a valid EDB subscription token to download the packages.
 
 This documentation touches on several aspects of PGD configuration, but
 we refer you to the [PGD
-documentation](https://enterprisedb.com/docs/pgd/latest/) for an
+documentation](/pgd/latest/) for an
 authoritative description of the details.
 
 ## Introduction
@@ -167,7 +167,7 @@ is mentioned in `bdr_node_groups`), it will join that group instead of
 ### bdr_commit_scopes
 
 This is an optional list of
-[commit scopes](https://www.enterprisedb.com/docs/pgd/latest/reference/commit-scopes/)
+[commit scopes](/pgd/latest/commit-scopes/)
 that must exist in the PGD database (available for PGD 4.1 and above).
 
 ```yaml

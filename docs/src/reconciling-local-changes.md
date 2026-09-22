@@ -32,7 +32,7 @@ so it is something we have chosen not to support.
 TPA does not yet provide an automated mechanism for performing major
 version upgrades of Postgres. Therefore if you need to perform an
 in-place upgrade on an existing cluster this must be performed using
-other tools such as pg_upgrade or [pgd node upgrade](https://www.enterprisedb.com/docs/pgd/latest/upgrades/bdr_pg_upgrade/#pgd-node-upgrade-command-line).
+other tools such as pg_upgrade or [pgd node upgrade](/pgd/latest/reference/cli/command_ref/node/upgrade/).
 
 ## What can happen if changes are not reconciled?
 A general issue with unreconciled changes is that if you deploy a new
@@ -246,7 +246,7 @@ reconcile the change.
 
 ### After a manual major-version Postgres upgrade
 
-When you have used `pg_upgrade`, [`pgd node upgrade`](https://www.enterprisedb.com/docs/pgd/latest/upgrades/bdr_pg_upgrade/#pgd-node-upgrade-command-line),
+When you have used `pg_upgrade`, [`pgd node upgrade`](/pgd/latest/reference/cli/command_ref/node/upgrade/),
 or another out-of-band procedure to upgrade Postgres on the cluster,
 TPA does not automatically update `config.yml` to reflect the new
 version. Subsequent `tpaexec deploy` runs will continue to behave as

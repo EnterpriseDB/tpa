@@ -698,7 +698,7 @@ The `switch2cm` command performs the following operations:
    - Unfences the node and verifies connectivity
 
 This process follows the official [EDB Connection Manager Migration
-procedure](https://www.enterprisedb.com/docs/pgd/latest/upgrades/manual_overview/#pgd-5---moving-from-pgd-proxy-to-connection-manager).
+procedure](/pgd/latest/upgrades/upgrading-postgres-and-pgd/pgd5-to-pgd6/#moving-to-connection-manager-first).
 
 ### Stage 1 Complete
 

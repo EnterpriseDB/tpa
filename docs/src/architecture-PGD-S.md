@@ -77,7 +77,7 @@ A PGD-S cluster has three data nodes. In the `standard` layout the nodes
 are all in the same location; in the `near-far` layout two nodes are in
 the primary location and the other is in a secondary location. See
 the [PGD
-documentation](https://www.enterprisedb.com/docs/pgd/latest/essential-how-to/)
+documentation](/pgd/latest/)
 for more information about the two layouts.
 
 The cluster also contains one barman node and up to 10 subscriber-only
