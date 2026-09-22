@@ -153,6 +153,7 @@ pgbouncer, and haproxy, according to the details of the architecture.
 * [Configure haproxy](haproxy.md)
 * [Configure HARP](harp.md)
 * [Configure EFM](efm.md)
+* [Configure a log server](log-server.md)
 
 ### Configuring and starting services
 
