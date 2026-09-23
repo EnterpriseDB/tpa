@@ -173,6 +173,8 @@
       'pem-server' in role or 'primary' in role or 'replica' in role
     )
 
+- include_tasks: create-agent-configuration-file.yml
+
 # We now have an agent.cfg created by pemworker which contains the agent
 # id retrieved from the PEM server, plus many other .ini-style settings.
 # Instead of changing the file line-by-line to install the configuration

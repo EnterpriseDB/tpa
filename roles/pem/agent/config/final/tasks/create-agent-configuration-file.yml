@@ -1,0 +1,54 @@
+---
+
+# © Copyright EnterpriseDB UK Limited 2015-2026 - All rights reserved.
+
+- name: Read existing agent.cfg into a variable
+  slurp:
+    src: "{{ pem_agent_config_path }}"
+  register: agent_cfg_content
+
+- name: Parse existing config into a dict
+  set_fact:
+    existing_pem_agent_cfg_content: >-
+      {{
+        agent_cfg_content.content
+        | b64decode
+        | regex_findall('^\s*(\w+)\s*=\s*(.+)$', multiline=True)
+        | items2dict(key_name=0, value_name=1)
+      }}
+
+- name: Parse -o registration options into a dict
+  set_fact:
+    pem_opts: "{{ pem_opts | default({}) | combine({item.split('=')[0]: item.split('=')[1]}) }}"
+  loop: >-
+    {{ pemagent_registration_opts
+       | default([])
+       | list
+       | select('match', '^-o ')
+       | map('regex_replace', '^-o\s+', '')
+       }}
+
+- name: Parse other registration options flags into a dict
+  set_fact:
+    pem_opts: >-
+      {{ pem_opts | default({})
+         | combine({
+             (item | regex_replace('^--', '') | regex_replace(' .*', '') | replace('-', '_')):
+             (item.split(' ')[1] if ' ' in item else 'true')
+           })
+      }}
+  loop: >-
+    {{ pemagent_registration_opts
+       | default([])
+       | list
+       | select('match', '^--')
+       }}
+
+- name: Merge existing config with defined values
+  set_fact:
+    pem_agent_final_cfg: >-
+      {{
+        existing_pem_agent_cfg_content
+        | combine(pem_agent_cfg_defined)
+      }}
+

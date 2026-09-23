@@ -85,7 +85,6 @@ For example:
   - --enable-smtp true
   - --enable-heartbeat-connection
   - --allow-batch-probes true
-  - -l DEBUG1
 ```
 
 The [PEM documentation](https://www.enterprisedb.com/docs/pem/latest/registering_agent/#registering-a-pem-agent-using-the-pemworker-utility)

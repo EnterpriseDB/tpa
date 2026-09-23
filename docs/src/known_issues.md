@@ -53,23 +53,3 @@ on `Waiting for PostgreSQL to accept connections...`, the logs will show a fatal
 ### Workaround
 You can manually remove this incorrect setting from each Postgres node in your cluster by deleting the file `/opt/postgres/data/conf.d/8901-primary_slot_name.conf` and reloading Postgres.
 As long as you are now using TPA 23.35 or later, it will not be reinstated.
-
-## PEM agent registration options provided by `pemagent_registration_opts` are not reflected in `agent.cfg` and therefore do not take effect (TPA-1376)
-
-### Details
-
-The `pemagent_registration_opts` option is used to pass additional
-command line options to the pemworker utility during PEM agent
-registration. Some of these options affect the immediate act of
-registration, some affect the data written to the PEM database, and
-others affect the content of the generated `agent.cfg` file which is
-used to determine agent behaviour. In TPA's current implementation, the
-`agent.cfg` file is overwritten immediately after registration with a
-templated version, meaning any changes made to this file as a result of
-`pemagent_registration_opts` are lost.
-
-### Workaround
-
-Avoid using `pemagent_registration_opts` unless you are sure the options
-you specify do not interact with `agent.cfg`. Apply any changes required
-to `agent.cfg` using a post-deploy hook.

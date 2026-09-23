@@ -5,6 +5,33 @@
 pem_agent_config_path: "{{ pem_agent_base_dir }}/etc/agent.cfg"
 pem_agent_certificate_directory: /root/.pem
 
+pem_agent_cfg_defined:
+  pem_host: "{{ pem_opts.pem_host | default(pem_server) }}"
+  pem_port: "{{ pem_opts.pem_port | default(hostvars[pem_server].postgres_port) }}"
+  agent_id: "{{ pem_opts.agent_id | default(pem_agent_id) }}"
+  agent_ssl_key: "{{ pem_opts.agent_ssl_key | default(pem_agent_certificate_directory + '/agent' + pem_agent_id + '.key') }}"
+  agent_ssl_crt: "{{ pem_opts.agent_ssl_crt | default(pem_agent_certificate_directory + '/agent' + pem_agent_id + '.crt') }}"
+  log_level: "{{ pem_opts.log_level | default('warning') }}"
+  log_location: "{{ pem_opts.log_location | default(pem_worker_logfile | default('/var/log/pem/worker.log')) }}"
+  agent_log_location: "{{ pem_opts.agent_log_location | default(pem_agent_logfile | default('/var/log/pem/agent.log')) }}"
+  long_wait: "{{ pem_opts.long_wait | default('30') }}"
+  short_wait: "{{ pem_opts.short_wait | default('10') }}"
+  alert_threads: "{{ pem_opts.alert_threads | default(pem_agent_alert_threads | default('1' if 'pem-server' in role else '0')) }}"
+  enable_smtp: "{{ pem_opts.enable_smtp | default(pem_agent_enable_smtp | default('true' if 'pem-server' in role else 'false')) }}"
+  enable_snmp: "{{ pem_opts.enable_snmp | default(pem_agent_enable_snmp | default('true' if 'pem-server' in role else 'false')) }}"
+  enable_webhook: "{{ pem_opts.enable_webhook | default('true' if (pem_agent_version is version('8', '>=') and 'pem-server' in role) else 'false') }}"
+  max_webhook_retries: "{{ pem_opts.max_webhook_retries | default('3') }}"
+  allow_server_restart: "{{ pem_opts.allow_server_restart | default('true') }}"
+  max_connections: "{{ pem_opts.max_connections | default('0') }}"
+  connect_timeout: "{{ pem_opts.connect_timeout | default('10') }}"
+  connection_lifetime: "{{ pem_opts.connection_lifetime | default('0') }}"
+  allow_batch_probes: "{{ pem_opts.allow_batch_probes | default('false') }}"
+  heartbeat_connection: "{{ pem_opts.heartbeat_connection | default('false') }}"
+  enable_nagios: "{{ pem_opts.enable_nagios | default('false') }}"
+  batch_script_user: "{{ pem_opts.batch_script_user | default(pem_agent_batch_script_user | default(omit)) }}"
+  batch_script_dir: "{{ pem_opts.batch_script_dir | default(pem_agent_batch_script_dir | default(omit)) }}"
+  enable_heartbeat_connection: "{{ pem_opts.enable_heartbeat_connection | default(pem_agent_enable_heartbeat_connection | default(omit)) }}"
+
 pemagent_CN: pemagent-{{ inventory_hostname }}
 pemagent_clientcert_owner: "{{ pem_group|default('root') }}"
 pemagent_clientcert_group: "{{ pem_group|default('root') }}"
