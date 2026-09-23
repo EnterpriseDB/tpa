@@ -29,6 +29,7 @@ on:
           - ubuntu-full-17
           - sles-full-17
           - latest-pg
+          - standalone-proxy-17
       tpa_package_cache:
         description: "Use the downloader"
         type: boolean
@@ -93,6 +94,7 @@ jobs:
           tpa_proxy_routing: ${{ matrix.tpa_proxy_routing }}
           tpa_edb_repo_conf: ${{ matrix.tpa_edb_repo_conf }}
           tpa_edb_repo_reconf: ${{ matrix.tpa_edb_repo_reconf }}
+          tpa_standalone_proxy: ${{ matrix.tpa_standalone_proxy && matrix.tpa_standalone_proxy || 'false' }}
           cluster: "${{ matrix.tpa_postgres_flavour }}-\
             ${{ matrix.tpa_postgres_version }}-\
             ${{ matrix.tpa_os_image }}-\

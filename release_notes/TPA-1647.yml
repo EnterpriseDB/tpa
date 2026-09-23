@@ -1,0 +1,17 @@
+- summary: Support standalone pgd-proxy topologies in switch2cm
+  description: |
+    The `tpaexec switch2cm` command now accepts a `--standalone-proxy` flag
+    for PGD 5.9+ clusters where `pgd-proxy` runs on nodes separate from the
+    `bdr` nodes, rather than co-hosted on the same instances. In this mode,
+    the command does not require `tpaexec reconfigure` or any change to
+    `config.yml`, works only on nodes with the `bdr` role, restarts each
+    node only once, and assumes the default Connection Manager ports
+    (`<postgres_port>+1000`, `+1001`, `+1002`). Nodes still running
+    `pgd-proxy` separately are left untouched.
+
+    `switch2cm` now also re-encrypts login role passwords and confirms
+    replication before enabling Connection Manager, in both modes, as
+    required by the official Connection Manager migration procedure.
+  type: notable_change
+  jira_tickets:
+  - TPA-1647

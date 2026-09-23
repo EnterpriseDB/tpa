@@ -700,6 +700,26 @@ The `switch2cm` command performs the following operations:
 This process follows the official [EDB Connection Manager Migration
 procedure](/pgd/latest/upgrades/upgrading-postgres-and-pgd/pgd5-to-pgd6/#moving-to-connection-manager-first).
 
+#### Standalone pgd-proxy nodes
+
+If your `pgd-proxy` instances run on nodes separate from the `bdr`
+nodes (rather than co-hosted), pass `--standalone-proxy` instead of
+going through Step 1.1:
+
+```shell
+tpaexec switch2cm ~/clusters/speedy --standalone-proxy
+```
+
+This mode works only on nodes with the `bdr` role (it aborts if any
+`bdr` node still has the `pgd-proxy` role), does not require
+`tpaexec reconfigure` or any change to `config.yml`, restarts each
+node only once (there is no `pgd-proxy` service on it to stop), and
+assumes the default Connection Manager ports
+(`<postgres_port>+1000`, `+1001`, `+1002`). Nodes that still run
+`pgd-proxy` separately are left untouched by this command; Connection
+Manager runs side by side with them until you retire `pgd-proxy`
+separately.
+
 ### Stage 1 Complete
 
 At the end of this stage, you will have a `PGD` cluster running with

@@ -41,6 +41,10 @@ inputs:
     required: false
     description: "proxy routing mode for pgd5"
     default: "local"
+  tpa_standalone_proxy:
+    required: false
+    description: "Add pgd-proxy nodes separate from the bdr nodes, and switch to Connection Manager via switch2cm --standalone-proxy"
+    default: "false"
   tpa_edb_repo_conf:
     required: false
     description: "PGD repos for configure command"
@@ -72,6 +76,7 @@ runs:
         cluster: ${{ inputs.cluster }}
         tpa_package_cache: ${{ inputs.tpa_package_cache }}
         tpa_edb_repo: ${{ inputs.tpa_edb_repo_conf }}
+        tpa_standalone_proxy: ${{ inputs.tpa_standalone_proxy }}
 
     - name: Initial Provision
       working-directory: ${{ inputs.source_directory }}
@@ -88,10 +93,14 @@ runs:
       run: |
         echo "::group::Switch to Conn Manager"
 
-        ./bin/tpaexec reconfigure "$CLUSTER" \
-        --enable-connection-manager
+        if [ "${{ inputs.tpa_standalone_proxy }}" == "true" ]; then
+          ./bin/tpaexec switch2cm "$CLUSTER" -vv --standalone-proxy
+        else
+          ./bin/tpaexec reconfigure "$CLUSTER" \
+          --enable-connection-manager
 
-        ./bin/tpaexec switch2cm "$CLUSTER" -vv
+          ./bin/tpaexec switch2cm "$CLUSTER" -vv
+        fi
 
         status=$?
         echo "::endgroup::"

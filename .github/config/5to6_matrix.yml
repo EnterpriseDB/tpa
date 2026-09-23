@@ -194,3 +194,23 @@ latest-pg:
   tpa_proxy_routing: *full_tpa_proxy_routing
   tpa_platform: *full_tpa_platform
   tpa_architecture: *full_tpa_architecture
+
+# debian 12                1
+# postgresql               1
+# postgres version 17      1
+# local routing only       1
+# standalone pgd-proxy     1
+# total                    1
+standalone-proxy-17:
+  tpa_os_image:
+    - "debian:12"
+  tpa_postgres_flavour:
+    - "postgresql"
+  tpa_postgres_version:
+    - 17
+  tpa_proxy_routing:
+    - local
+  tpa_platform: *full_tpa_platform
+  tpa_architecture: *full_tpa_architecture
+  tpa_standalone_proxy:
+    - true

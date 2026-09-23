@@ -30,6 +30,10 @@ inputs:
     required: false
     description: "pgd-proxy proxy routing"
     default: local
+  tpa_standalone_proxy:
+    required: false
+    description: "Add pgd-proxy nodes separate from the bdr nodes, for PGD-Always-ON"
+    default: "false"
   tpa_edb_repo:
     required: false
     description: edb-repositories to use for configure
@@ -171,6 +175,9 @@ runs:
             --pgd-proxy-routing ${{ inputs.tpa_proxy_routing }}
             --add-witness-only-location c
           )
+          if [ "${{ inputs.tpa_standalone_proxy }}" == "true" ]; then
+            CONFIGURE_OPTS+=(--add-proxy-nodes-per-location 1)
+          fi
         fi
         if [ -n "${{ inputs.tpa_os }}" ] ;then
           CONFIGURE_OPTS+=(--os "${{ inputs.tpa_os }}")

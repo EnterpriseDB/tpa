@@ -24,9 +24,13 @@
     fail:
       msg: >-
         Standalone pgd-proxy instances detected: {{ standalone_pgd_proxies|join(', ') }}.
-        The switch2cm command does not support standalone proxy instances.
-        Please remove these instances from your cluster before running this command.
-    when: standalone_pgd_proxies|length > 0
+        The switch2cm command does not support standalone proxy instances
+        unless run with --standalone-proxy.
+        Please remove these instances from your cluster before running this
+        command, or re-run with --standalone-proxy.
+    when:
+      - not cm_standalone_proxy|default(false)|bool
+      - standalone_pgd_proxies|length > 0
     run_once: true
 
   - name: Collect list of all unique BDR version numbers from all nodes
@@ -54,14 +58,46 @@
         The configuration does not have Connection Manager present.
         Please run: tpaexec reconfigure {{ cluster_dir }} --enable-connection-manager
     when:
-      inventory_hostname == first_bdr_primary
+      - not cm_standalone_proxy|default(false)|bool
+      - inventory_hostname == first_bdr_primary
+
+  # --standalone-proxy nodes never go through "tpaexec reconfigure
+  # --enable-connection-manager", so there is no postgres_conf_settings entry
+  # to check; ask the running instance directly instead.
+  - name: Check whether Connection Manager is already enabled
+    postgresql_query:
+      conninfo: "{{ dsn|dbname(bdr_database) }}"
+      queries:
+        - text: >
+            SHOW bdr.enable_builtin_connection_manager;
+    register: show_cm_result
+    become_user: "{{ postgres_user }}"
+    become: true
+    when: cm_standalone_proxy|default(false)|bool
+
+  - name: Ensure Connection Manager is not already enabled
+    assert:
+      that:
+        - show_cm_result.results[0]['bdr.enable_builtin_connection_manager'] == "off"
+      fail_msg: >-
+        bdr.enable_builtin_connection_manager is already set to "on" on this
+        instance. Connection Manager is already enabled, nothing to do.
+    when: cm_standalone_proxy|default(false)|bool
 
   - name: Verify pgd-proxy role has been removed from configuration
     assert:
       that: "'pgd-proxy' not in role"
-      fail_msg: >-
+      fail_msg: "{{ cm_standalone_proxy_msg if cm_standalone_proxy|default(false)|bool else cm_reconfigure_msg }}"
+    vars:
+      cm_reconfigure_msg: >-
         This instance still has the pgd-proxy role in config.yml.
         Please run: tpaexec reconfigure {{ cluster_dir }} --enable-connection-manager
+      cm_standalone_proxy_msg: >-
+        This instance has the pgd-proxy role in config.yml.
+        --standalone-proxy only supports instances with the bdr role, not
+        pgd-proxy. Remove the pgd-proxy role from this instance, or omit
+        --standalone-proxy and run:
+        tpaexec reconfigure {{ cluster_dir }} --enable-connection-manager
     when:
       "'bdr' in role"
 
@@ -144,6 +180,36 @@
       - this_group_facts is empty
         or this_group_facts[0].enable_proxy_routing != enable_proxy_routing
 
+  # Mandatory per
+  # https://www.enterprisedb.com/docs/pgd/latest/upgrades/manual_overview/#pgd-5---moving-from-pgd-proxy-to-connection-manager
+  # Re-encrypting each login role's password (even to the same hash) forces
+  # BDR to replicate the ALTER ROLE to every node before Connection Manager
+  # is enabled, so all nodes agree on credentials.
+  - name: Re-encrypt passwords and confirm replication before enabling Connection Manager
+    postgresql_query:
+      conninfo: "{{ dsn|dbname(bdr_database) }}"
+      queries:
+        - text: |
+            DO $$
+            DECLARE
+              rec RECORD;
+              command TEXT;
+              password TEXT;
+            BEGIN
+              FOR rec IN SELECT rolname,rolpassword FROM pg_authid WHERE rolcanlogin = true AND (rolpassword like 'SCRAM-SHA%%' OR rolpassword like 'md5%%')
+              LOOP
+                password := rec.rolpassword;
+                command := 'ALTER ROLE ' || quote_ident(rec.rolname) || ' WITH ENCRYPTED PASSWORD ' || quote_literal(password);
+                EXECUTE command;
+              END LOOP;
+            END;
+            $$;
+            SELECT bdr.wait_slot_confirm_lsn(NULL, NULL);
+    become_user: "{{ postgres_user }}"
+    become: true
+    when:
+      inventory_hostname == first_bdr_primary
+
   - name: Generate configuration based on postgres_conf_settings
     template:
       src: "{{ tpa_dir }}/roles/postgres/config/templates/settings.conf.j2"
@@ -152,8 +218,19 @@
       group: "{{ postgres_group }}"
       mode: "0644"
     when:
+      - not cm_standalone_proxy|default(false)|bool
       - postgres_conf_settings is defined
       - postgres_conf_settings
+
+  # --standalone-proxy nodes have no config.yml-driven postgres_conf_settings
+  # to template, so enable Connection Manager directly in the override file.
+  - name: Ensure Connection Manager is enabled in override config
+    ansible.builtin.lineinfile:
+      path: "{{ postgres_conf_dir }}/conf.d/9999-override.conf"
+      regexp: '^bdr.enable_builtin_connection_manager\s*='
+      line: "bdr.enable_builtin_connection_manager = true"
+      create: yes
+    when: cm_standalone_proxy|default(false)|bool
 
 # Switch read-only/replica nodes first to minimize downtime
 - name: Switch proxy to connection manager on read-only/replica nodes
@@ -185,15 +262,24 @@
       name: pgd-proxy
       state: stopped
     ignore_errors: yes  # Service may not exist if already removed
+    when: "'pgd-proxy' in role"
 
   - name: Final Postgres restart after proxy stop
     service:
       name: postgres
       state: restarted
+    when: "'pgd-proxy' in role"
 
+  # Falls back to the default Connection Manager port
+  # (postgres_port+1000/+1001/+1002) when read_write_port was never recorded
+  # in bdr_node_groups, which is always the case for --standalone-proxy nodes
+  # since they never go through "tpaexec reconfigure".
   - name: Compute read_write_port to use
     set_fact:
-      this_read_write_port: "{{ group_port[0] if (group_port|length > 0) else top_port[0] }}"
+      this_read_write_port: >-
+        {{ group_port[0] if (group_port|length > 0)
+           else (top_port[0] if (top_port|length > 0)
+           else (postgres_port|int + 1000)) }}
     vars:
       this_node_group: "{{ cluster_facts['databases'][bdr_database]['bdr']['local_node']['nodegroup_name'] }}"
       this_node_top_group: "{{cluster_facts['databases'][bdr_database]['bdr']['local_node']['node_topgroup_name']}}"
@@ -263,15 +349,24 @@
       name: pgd-proxy
       state: stopped
     ignore_errors: yes  # Service may not exist if already removed
+    when: "'pgd-proxy' in role"
 
   - name: Final Postgres restart after proxy stop
     service:
       name: postgres
       state: restarted
+    when: "'pgd-proxy' in role"
 
+  # Falls back to the default Connection Manager port
+  # (postgres_port+1000/+1001/+1002) when read_write_port was never recorded
+  # in bdr_node_groups, which is always the case for --standalone-proxy nodes
+  # since they never go through "tpaexec reconfigure".
   - name: Compute read_write_port to use
     set_fact:
-      this_read_write_port: "{{ group_port[0] if (group_port|length > 0) else top_port[0] }}"
+      this_read_write_port: >-
+        {{ group_port[0] if (group_port|length > 0)
+           else (top_port[0] if (top_port|length > 0)
+           else (postgres_port|int + 1000)) }}
     vars:
       this_node_group: "{{ cluster_facts['databases'][bdr_database]['bdr']['local_node']['nodegroup_name'] }}"
       this_node_top_group: "{{cluster_facts['databases'][bdr_database]['bdr']['local_node']['node_topgroup_name']}}"
