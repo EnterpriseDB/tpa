@@ -20,6 +20,14 @@
       standalone_pgd_proxies: "{{ groups['role_pgd-proxy']|default([])|difference(groups['role_bdr']|default([])) }}"
     run_once: true
 
+  # PGD 6's Connection Manager is part of the BDR/Postgres extension and
+  # runs on the bdr nodes themselves, so a standalone pgd-proxy instance
+  # (which by definition runs no Postgres) cannot become a Connection
+  # Manager node, and this cluster shape does not fit the PGD-X
+  # architecture out of the box. --standalone-proxy only enables
+  # Connection Manager on the bdr nodes and otherwise leaves the cluster
+  # as-is; it does not by itself lead anywhere near PGD-X. Do not use it
+  # without having agreed a migration plan with EDB first.
   - name: Abort if standalone pgd-proxy instances are present
     fail:
       msg: >-
@@ -27,7 +35,12 @@
         The switch2cm command does not support standalone proxy instances
         unless run with --standalone-proxy.
         Please remove these instances from your cluster before running this
-        command, or re-run with --standalone-proxy.
+        command, or re-run with --standalone-proxy - but only if you have
+        agreed a migration plan with EDB first. This cluster shape does not
+        fit the PGD-X architecture out of the box, and --standalone-proxy
+        does not by itself get you there; it only enables Connection Manager
+        on the bdr nodes while the standalone pgd-proxy instances remain in
+        place, for use as an intermediate step in a plan discussed with EDB.
     when:
       - not cm_standalone_proxy|default(false)|bool
       - standalone_pgd_proxies|length > 0

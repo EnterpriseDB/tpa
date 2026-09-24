@@ -9,6 +9,12 @@
     (`<postgres_port>+1000`, `+1001`, `+1002`). Nodes still running
     `pgd-proxy` separately are left untouched.
 
+    This flag does not by itself lead to PGD 6: a cluster with `pgd-proxy`
+    on separate nodes does not fit the PGD-X architecture out of the box,
+    since PGD 6's Connection Manager runs on the bdr nodes themselves.
+    Customers should not use `--standalone-proxy` without first agreeing
+    a migration plan with EDB.
+
     `switch2cm` now also re-encrypts login role passwords and confirms
     replication before enabling Connection Manager, in both modes, as
     required by the official Connection Manager migration procedure.

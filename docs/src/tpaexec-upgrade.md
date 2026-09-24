@@ -702,8 +702,24 @@ procedure](/pgd/latest/upgrades/upgrading-postgres-and-pgd/pgd5-to-pgd6/#moving-
 
 #### Standalone pgd-proxy nodes
 
+!!! Warning Do not use without an EDB-agreed migration plan
+`PGD 6`'s Connection Manager is part of the BDR/Postgres extension and
+runs on the `bdr` nodes. A standalone `pgd-proxy` instance runs no
+Postgres, so it cannot become a Connection Manager node, and a cluster
+with `pgd-proxy` on nodes separate from the `bdr` nodes does not fit
+the `PGD-X` architecture out of the box. `--standalone-proxy` does not
+change that and does not by itself lead to `PGD 6` - it only enables
+Connection Manager on the `bdr` nodes as one step of a larger plan.
+Clusters like this need a migration plan agreed with EDB, which will
+likely include manually decommissioning the standalone `pgd-proxy`
+nodes before `tpaexec upgrade` can take the cluster the rest of the
+way to `PGD-X`. Do not run the command below unless you have such a
+plan.
+!!!
+
 If your `pgd-proxy` instances run on nodes separate from the `bdr`
-nodes (rather than co-hosted), pass `--standalone-proxy` instead of
+nodes (rather than co-hosted), and you have agreed a migration plan
+with EDB along the lines above, pass `--standalone-proxy` instead of
 going through Step 1.1:
 
 ```shell
@@ -717,8 +733,8 @@ node only once (there is no `pgd-proxy` service on it to stop), and
 assumes the default Connection Manager ports
 (`<postgres_port>+1000`, `+1001`, `+1002`). Nodes that still run
 `pgd-proxy` separately are left untouched by this command; Connection
-Manager runs side by side with them until you retire `pgd-proxy`
-separately.
+Manager runs side by side with them until you manually retire
+`pgd-proxy` as part of your agreed plan.
 
 ### Stage 1 Complete
 

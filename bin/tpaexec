@@ -664,8 +664,10 @@ Available help topics:
     switch2cm
                 Switch a PGD 5.9+ cluster from pgd-proxy to the built-in
                 Connection Manager (required before upgrading to PGD 6).
-                Pass --standalone-proxy for clusters where pgd-proxy runs on
-                nodes separate from the bdr nodes.
+                --standalone-proxy is available for clusters where pgd-proxy
+                runs on nodes separate from the bdr nodes, but do not use it
+                without agreeing a migration plan with EDB first - see
+                'tpaexec help switch2cm'.
 
     show-password
     store-password
@@ -1105,16 +1107,28 @@ Synopsis:
 
 Standalone pgd-proxy nodes:
 
-If pgd-proxy runs on nodes separate from the bdr nodes, pass
---standalone-proxy instead of going through 'tpaexec reconfigure'. In this
-mode, the command works only on nodes with the bdr role (it fails if any bdr
-node still has the pgd-proxy role), does not require 'tpaexec reconfigure' or
-any change to config.yml, restarts each bdr node only once (there is no
-pgd-proxy service on it to stop), and assumes the default Connection Manager
-ports (<postgres_port>+1000, +1001, +1002). Nodes that still run pgd-proxy
+DO NOT USE --standalone-proxy WITHOUT AGREEING A MIGRATION PLAN WITH EDB
+FIRST. PGD 6's Connection Manager is part of the BDR/Postgres extension and
+runs on the bdr nodes; a standalone pgd-proxy instance runs no Postgres and
+so cannot become a Connection Manager node. A cluster with pgd-proxy on
+nodes separate from the bdr nodes does not fit the PGD-X architecture out
+of the box, and this flag does not change that - it does not by itself lead
+to PGD-X. Clusters like this need a plan agreed with EDB to transition to
+PGD 6, which will likely involve manually decommissioning the standalone
+pgd-proxy nodes before 'tpaexec upgrade' can take the cluster the rest of
+the way. --standalone-proxy exists to let you enable Connection Manager on
+the bdr nodes as one step of such a plan, once you have one.
+
+If you have agreed such a plan, pass --standalone-proxy instead of going
+through 'tpaexec reconfigure'. In this mode, the command works only on
+nodes with the bdr role (it fails if any bdr node still has the pgd-proxy
+role), does not require 'tpaexec reconfigure' or any change to config.yml,
+restarts each bdr node only once (there is no pgd-proxy service on it to
+stop), and assumes the default Connection Manager ports
+(<postgres_port>+1000, +1001, +1002). Nodes that still run pgd-proxy
 separately are left untouched and keep routing traffic as before -
-Connection Manager runs side by side with them until you decide to retire
-pgd-proxy separately.
+Connection Manager runs side by side with them until you manually retire
+pgd-proxy as part of your agreed plan.
 
     tpaexec switch2cm clustername --standalone-proxy
 SWITCH2CM
