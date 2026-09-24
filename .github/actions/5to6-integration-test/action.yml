@@ -108,6 +108,14 @@ runs:
         exit $status
       shell: bash
 
+    # --standalone-proxy only implements the equivalent of Stage 1 (enabling
+    # Connection Manager on the bdr nodes) - it deliberately never touches
+    # config.yml or the pgd-proxy role, so the separate pgd-proxy nodes are
+    # left in place untouched. The PGD-X reconfigure below (Stage 2) hard-
+    # requires no instance to have the pgd-proxy role, and requires
+    # postgres_conf_settings to already show Connection Manager enabled
+    # (see lib/tpa/transmogrifiers/pgd5pgdx.py's check()/prerequisite checks)
+    # - neither holds for this topology, so skip Stage 2 onwards for it.
     - name: Reconfigure to 6
       working-directory: ${{ inputs.source_directory }}
       run: |
@@ -119,6 +127,7 @@ runs:
         echo "::endgroup::"
         exit $status
       shell: bash
+      if: inputs.tpa_standalone_proxy != 'true'
 
     - name: Download newly needed packages after reconfigure
       working-directory: ${{ inputs.source_directory }}
@@ -133,7 +142,7 @@ runs:
         echo "::endgroup::"
         exit $status
       shell: bash {0}
-      if: inputs.tpa_package_cache == 'true'
+      if: inputs.tpa_package_cache == 'true' && inputs.tpa_standalone_proxy != 'true'
 
     - name: Run Upgrade command
       working-directory: ${{ inputs.source_directory }}
@@ -144,9 +153,11 @@ runs:
         echo "::endgroup::"
         exit $status
       shell: bash
+      if: inputs.tpa_standalone_proxy != 'true'
 
     - name: Run Test
       working-directory: ${{ inputs.source_directory }}
+      if: inputs.tpa_standalone_proxy != 'true'
       run: |
         echo "::group::Test upgraded cluster"
         ./bin/tpaexec test "$CLUSTER" -vv --excluded-tasks=pgbench
