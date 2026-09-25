@@ -17,8 +17,8 @@
     GnuTLSEnable on
     GnuTLSPriorities NORMAL
 
-    GnuTLSCertificateFile "{{ pem_base_dir }}/resources/server-pem.crt"
-    GnuTLSKeyFile "{{ pem_base_dir }}/resources/server-pem.key"
+    GnuTLSCertificateFile "{{ pem_base_dir }}/resources/{{ pem_server_ssl_certificate | default('server-pem.crt') }}"
+    GnuTLSKeyFile "{{ pem_base_dir }}/resources/{{ pem_server_ssl_key | default('server-pem.key') }}"
 
     <Directory "/var/www/cgi-bin">
         Require all granted

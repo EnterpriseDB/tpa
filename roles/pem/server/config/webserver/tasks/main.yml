@@ -90,10 +90,13 @@
   shell: >
     umask 077 &&
     /bin/echo -e "US\nMA\nBedford\n{{ pem_branding_company_name_wl }}\n{{ pem_branding_edb_wl|upper }} Postgres Manager - HTTPD Server\n{{ pem_server }}\n{{ pem_support_email }}\n" |
-    /usr/bin/openssl req -newkey rsa:{{ pem_rsa_key_size }} -keyout "server-pem.key" -nodes -x509 -days {{ openssl_certificate_validity }} -out "server-pem.crt"
+    /usr/bin/openssl req -newkey rsa:{{ pem_rsa_key_size }} -keyout {{ key_out | quote }} -nodes -x509 -days {{ openssl_certificate_validity }} -out {{ certificate_out | quote }}
   args:
     chdir: "{{ pem_base_dir }}/resources"
     executable: /bin/bash
+  vars:
+    certificate_out: "{{ pem_server_ssl_certificate | default('server-pem.crt') }}"
+    key_out: "{{ pem_server_ssl_key | default('server-pem.key') }}"
   when: >
     (pem_web_server_renew_tls_certificates|default(false) and pem_server_ssl_certificate is not defined)
     or (not pem_web_server_certificate.stat.exists)
