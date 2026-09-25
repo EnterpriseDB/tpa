@@ -661,6 +661,38 @@ class TestBDR4PGD5:
                 req._applied = True
         assert x.is_ready(basic_bdr_cluster) is True
 
+    def test_bdr4pgd5_apply_merges_preexisting_bdr_node_options(
+        self, basic_bdr_cluster
+    ):
+        """route_priority is merged into an existing bdr_node_options dict,
+        not replacing it outright (TPA-1664).
+
+        Before the fix, BDR4PGD5 assigned a brand new
+        {"route_priority": 100} dict to instance.host_vars["bdr_node_options"],
+        silently dropping any other key the operator had already set there
+        by hand (e.g. a custom weight) before reconfigure.
+        """
+        basic_bdr_cluster.add_location("known")
+        basic_bdr_cluster.add_instance("a", location_name="known")
+        basic_bdr_cluster.instances.with_name("a").add_role("bdr")
+        a = basic_bdr_cluster.instances.with_name("a")[0]
+        a.set_hostvar(
+            "bdr_node_options", {"some_custom_key": "keep me", "route_priority": 50}
+        )
+
+        basic_bdr_cluster.vars.update({"bdr_node_group": "basic", "bdr_version": "4"})
+
+        x = BDR4PGD5()
+        x._args = Namespace(
+            target_architecture="PGD-Always-ON", pgd_proxy_routing="global"
+        )
+        x.apply(basic_bdr_cluster)
+
+        assert a.host_vars["bdr_node_options"] == {
+            "some_custom_key": "keep me",
+            "route_priority": 100,
+        }
+
 
 class TestPGD5PGDX:
     """test suite for PGD5PGDX class"""
