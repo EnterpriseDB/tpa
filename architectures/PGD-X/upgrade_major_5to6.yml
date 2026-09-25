@@ -300,6 +300,41 @@
     when:
       inventory_hostname == first_bdr_primary
 
+# The documented upgrade procedure's final step ("Moving to Connection
+# Manager") confirms that every node has converged on the same Raft
+# consensus protocol_version, not just that individual nodes reported
+# success. This must run unrestricted (hosts: role_bdr, not
+# role_bdr:&g_update_hosts), because first_bdr_primary may not itself be
+# part of update_hosts this run.
+
+- name: Confirm Raft consensus has converged on the new protocol version
+  any_errors_fatal: true
+  max_fail_percentage: 0
+  become_user: root
+  become: yes
+  environment: "{{ target_environment }}"
+  hosts: role_bdr
+  tasks:
+  - name: Wait for the whole cluster to converge on the new Raft protocol version
+    postgresql_query:
+      conninfo: "{{ dsn|dbname(bdr_database) }}"
+      query: >
+        select count(distinct protocol_version) = 1 as converged
+        from bdr.group_raft_details;
+    register: bdr_protocol_converged
+    vars:
+      election_timeout: >-
+        {{ cluster_facts.pg_settings["bdr.raft_global_election_timeout"]
+           |default(6000) }}
+    until: bdr_protocol_converged.converged|default(false)
+    retries: "{{ (4*(election_timeout|int)/1000)|int }}"
+    delay: 1
+    become_user: "{{ postgres_user }}"
+    become: yes
+    ignore_errors: yes
+    when:
+      inventory_hostname == first_bdr_primary
+
 - name: Stop monitoring proxy downtime
   # See the comment on "Start monitoring proxy downtime" above: this must
   # also run unrestricted so it can find first_bdr_primary regardless of

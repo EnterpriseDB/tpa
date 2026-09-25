@@ -1,0 +1,12 @@
+- summary: Confirm Raft consensus convergence when upgrading PGD 5 to PGD 6
+  description: |
+    The PGD 5-to-6 major upgrade playbook now checks, as a final step, that
+    every node in the cluster has converged on the same Raft consensus
+    protocol version (`bdr.group_raft_details`), matching the last step of
+    EDB's documented "Moving to Connection Manager" upgrade procedure. Users
+    upgrading a PGD-X cluster from PGD 5 to PGD 6 now get this check
+    automatically, rather than only relying on individual nodes reporting
+    upgrade success.
+  type: bugfix
+  jira_tickets:
+  - TPA-1662
