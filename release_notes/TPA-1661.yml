@@ -1,0 +1,10 @@
+- summary: Fix PEM server self-signed certificate to use configured filenames
+  description: |
+    The PEM server's self-signed TLS certificate generation, and the Debian
+    GnuTLS webserver configuration, ignored the pem_server_ssl_certificate
+    and pem_server_ssl_key settings and always used the default
+    server-pem.crt/server-pem.key filenames. Both now honor the configured
+    filenames.
+  type: bugfix
+  jira_tickets:
+  - TPA-1661
