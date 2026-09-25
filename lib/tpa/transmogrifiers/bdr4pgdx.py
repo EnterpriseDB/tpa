@@ -204,6 +204,7 @@ class BDR4PGDX(Transmogrifier):
         build_location_node_groups(
             cluster, pgd_proxy_routing, routing_key="enable_routing"
         )
+        self._finalize_routing_state(cluster, pgd_proxy_routing)
         convert_camo_pairs_to_commit_scopes(cluster)
 
         # Change postgres_flavour from pgextended to edbpge, the same
@@ -233,6 +234,43 @@ class BDR4PGDX(Transmogrifier):
         cluster.vars["bdr_version"] = "6"
         cluster.vars["pgd_flavour"] = "expanded"
         cluster._architecture = self.args.target_architecture
+
+    def _finalize_routing_state(self, cluster, pgd_proxy_routing):
+        """Make every group's routing state explicit for the requested mode.
+
+        build_location_node_groups() only sets an explicit state for
+        witness-only locations. For the non-witness-only side, it
+        relies on a *second* pass to make the requested mode explicit
+        everywhere else -- for the two-hop path that pass is
+        PgdproxyCM.apply()'s _migrate_proxy_options() (global mode:
+        force every subgroup to enable_routing=False; local mode: make
+        the top-level group's enable_raft=True/enable_routing=False
+        explicit). This path skips PgdproxyCM entirely, so without this
+        method a global-routing subgroup would end up with no
+        enable_routing key at all -- a different, untested shape from
+        the explicit False that Connection Manager is actually
+        documented and tested against (see the TPA-1568 diff that
+        confirmed this shape by hand). Unlike PgdproxyCM, we don't need
+        to *detect* the routing mode from existing options -- the
+        caller already knows it via --pgd-proxy-routing -- so this is
+        simpler than PgdproxyCM's equivalent pass.
+        """
+        groups = cluster.vars["bdr_node_groups"]
+
+        if pgd_proxy_routing == "local":
+            top_level_group = next(
+                g for g in groups if g["name"] == cluster.vars["bdr_node_group"]
+            )
+            top_options = top_level_group.setdefault("options", {})
+            top_options.setdefault("enable_raft", True)
+            top_options.setdefault("enable_routing", False)
+        elif pgd_proxy_routing == "global":
+            for group in groups:
+                if "parent_group_name" not in group:
+                    continue
+                options = group.setdefault("options", {})
+                options.setdefault("enable_raft", True)
+                options["enable_routing"] = False
 
     def description(self, cluster):
         if not self._is_direct_path(cluster):
