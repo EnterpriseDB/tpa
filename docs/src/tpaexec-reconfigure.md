@@ -21,8 +21,10 @@ The following arguments enable the cluster's architecture to be changed:
     The new architecture for the cluster. Accepts `PGD-Always-ON` and
     `PGD-X` as valid arguments
 
--   `--pgd-proxy-routing <global|local>`(required for `PGD-Always-ON`)<br>
-    How PGD-Proxy is to route connections. See
+-   `--pgd-proxy-routing <global|local>`(required for `PGD-Always-ON`,
+    and for `PGD-X` when starting from a BDR-Always-ON cluster)<br>
+    How connections are routed to a write leader: globally across the
+    whole cluster, or within each node's own location. See
     [the PGD-Always-ON documentation](architecture-PGD-Always-ON.md) for more
     information about the meaning of this argument.
 
@@ -30,6 +32,20 @@ The following arguments enable the cluster's architecture to be changed:
     A space-separated list of EDB package repositories. It is usually
     unnecessary to specify this; `tpaexec configure` will choose a suitable
     repository based on the postgres flavour in use in the cluster.
+
+-   `--bdr-package-version <version>`(optional)<br>
+    Pins the BDR/PGD package version to install on the next `tpaexec
+    upgrade`. If omitted, any existing `bdr_package_version` pin from a
+    previous major-version line is removed, so the upgrade installs
+    the latest available version instead of silently doing nothing
+    because the old pin is already satisfied.
+
+`--architecture PGD-X` accepts two starting points: a cluster already
+reconfigured to `PGD-Always-ON` with Connection Manager enabled (via
+`--enable-connection-manager`, below), or a `BDR-Always-ON` cluster
+running BDR 4.4 or later, which this command converts straight to
+`PGD-X` in one step, skipping the intermediate `PGD-Always-ON` and
+Connection Manager migration stops.
 
 After changing the architecture, run [tpaexec
 upgrade](tpaexec-upgrade.md) to make the required changes to the

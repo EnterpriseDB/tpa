@@ -1,0 +1,26 @@
+- summary: Add reconfigure support for upgrading PGD 4 clusters straight to PGD 6
+  description: |
+    `tpaexec reconfigure --architecture PGD-X` now accepts a
+    BDR-Always-ON cluster running BDR 4.4 or later as a starting point,
+    in addition to the already-supported PGD-Always-ON cluster.
+    Previously, moving a BDR-Always-ON cluster to PGD-X required three
+    separate `tpaexec reconfigure` commands (`--architecture
+    PGD-Always-ON`, then `--enable-connection-manager`, then
+    `--architecture PGD-X`). This one command now produces the same
+    config.yml changes in a single step: the bdr_node_groups hierarchy
+    with Connection Manager routing, the Connection Manager GUC, and
+    the conversion of any legacy CAMO pairings to commit-scope CAMO.
+
+    `--pgd-proxy-routing` is required when starting from a
+    BDR-Always-ON cluster, the same as for the existing
+    `--architecture PGD-Always-ON` path.
+
+    Also, `--bdr-package-version` on `tpaexec reconfigure` now removes
+    any existing `bdr_package_version` pin from config.yml when the
+    option is not given, instead of leaving it in place. A pin left
+    over from a previous major-version line otherwise made the next
+    `tpaexec upgrade` a silent no-op, since the already-installed
+    package appeared to already satisfy the stale pin.
+  type: notable_change
+  jira_tickets:
+  - TPA-1597

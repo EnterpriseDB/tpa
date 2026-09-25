@@ -12,6 +12,7 @@ from tpa.exceptions import ConfigureError
 from tpa.transmogrifier import apply as apply_queue
 from tpa.transmogrifiers import (
     BDR4PGD5,
+    BDR4PGDX,
     PGD5PGDX,
     BdrPackageVersion,
     Repositories,
@@ -318,7 +319,12 @@ class TestArchitecture:
         "target, specialist_class",
         [
             ("PGD-Always-ON", BDR4PGD5),
-            ("PGD-X", PGD5PGDX),
+            # BDR4PGDX is registered for "PGD-X" rather than PGD5PGDX: it
+            # handles both the already-migrated PGD-Always-ON source (by
+            # delegating to PGD5PGDX internally) and a direct
+            # BDR-Always-ON source in one class, since the dispatcher can
+            # only bind one specialist per target (see bdr4pgdx.py).
+            ("PGD-X", BDR4PGDX),
         ],
     )
     def test_architecture_set_parsed_args_registers_specialist(
@@ -820,6 +826,200 @@ class TestPGD5PGDX:
         assert x.is_ready(basic_pgd_cluster) is True
 
 
+class TestBDR4PGDX:
+    """test suite for BDR4PGDX class
+
+    BDR4PGDX is the sole specialist registered for --architecture PGD-X.
+    It supports two source shapes: an already-migrated PGD-Always-ON
+    cluster (delegated to PGD5PGDX, unchanged) and a direct
+    BDR-Always-ON / bdr_version 4 source (converted in one pass). See
+    bdr4pgdx.py for why dispatch can't simply pick between two classes.
+    """
+
+    @pytest.mark.parametrize(
+        "input, expected",
+        [
+            ({"target_architecture": "PGD-X"}, True),
+            ({"target_architecture": "PGD-Always-ON"}, False),
+            ({"target_architecture": "other"}, False),
+        ],
+    )
+    def test_is_applicable(self, input, expected):
+        x = BDR4PGDX()
+        x._args = Namespace(**input)
+        assert x.is_applicable("cluster") == expected
+
+    def test_is_ready_waits_for_repositories(self, basic_bdr_cluster):
+        x = BDR4PGDX()
+        assert x.is_ready(basic_bdr_cluster) is False
+
+    def test_is_ready_after_repositories_applied(self, basic_bdr_cluster):
+        x = BDR4PGDX()
+        for req in x.required:
+            req._applied = True
+        assert x.is_ready(basic_bdr_cluster) is True
+
+    def test_is_ready_excludes_bdr_package_version(self, basic_bdr_cluster):
+        """Mirrors BDR4PGD5: BdrPackageVersion waits on us (via
+        cluster.architecture becoming PGD-X), so it must not gate our own
+        readiness or the two would deadlock."""
+        x = BDR4PGDX()
+        for req in x.required:
+            if not isinstance(req, BdrPackageVersion):
+                req._applied = True
+        assert x.is_ready(basic_bdr_cluster) is True
+
+    def test_check_delegates_for_non_bdr_source(
+        self, basic_pgd_cluster, basic_m1_cluster
+    ):
+        """A non-BDR-Always-ON source is exactly PGD5PGDX's own territory
+        (already migrated, already PGD-X, or unsupported) -- check()
+        must produce the same result PGD5PGDX itself would, not a
+        second, divergent opinion."""
+        x = BDR4PGDX()
+        x._args = Namespace(pgd_proxy_routing="global")
+
+        delegate = PGD5PGDX()
+        delegate._args = x._args
+
+        for cluster in (basic_pgd_cluster, basic_m1_cluster):
+            assert x.check(cluster).errors == delegate.check(cluster).errors
+
+    def test_check_direct_path_requires_bdr_version_4(self, basic_bdr_cluster):
+        x = BDR4PGDX()
+        x._args = Namespace(pgd_proxy_routing="global")
+        basic_bdr_cluster.vars["bdr_version"] = "3"
+        errors = x.check(basic_bdr_cluster).errors
+        assert any("bdr_version 3" in e for e in errors)
+
+    @pytest.mark.parametrize(
+        "pgd_proxy_routing, error",
+        [
+            ("local", None),
+            ("global", None),
+            (None, "--pgd-proxy-routing must be 'global' or 'local', got 'None'"),
+            (
+                "invalid",
+                "--pgd-proxy-routing must be 'global' or 'local', got 'invalid'",
+            ),
+        ],
+    )
+    def test_check_direct_path_pgd_proxy_routing(
+        self, pgd_proxy_routing, error, basic_bdr_cluster
+    ):
+        x = BDR4PGDX()
+        x._args = Namespace(pgd_proxy_routing=pgd_proxy_routing)
+        basic_bdr_cluster.vars["bdr_version"] = "4"
+        errors = x.check(basic_bdr_cluster).errors
+        if error:
+            assert error in errors
+        else:
+            assert not [e for e in errors if "pgd-proxy-routing" in e]
+
+    def test_check_direct_path_topology_warnings(self, basic_bdr_cluster):
+        """Same topology warnings/errors as BDR4PGD5's check() -- the
+        resulting node-group shape is identical either way."""
+        x = BDR4PGDX()
+        x._args = Namespace(pgd_proxy_routing="local")
+        basic_bdr_cluster.vars["bdr_version"] = "4"
+
+        basic_bdr_cluster.add_location("known")
+        basic_bdr_cluster.add_instance("a", location_name="known")
+        basic_bdr_cluster.instances.with_name("a").add_role("bdr")
+        basic_bdr_cluster.add_instance("b", location_name="known")
+        basic_bdr_cluster.instances.with_name("b").add_role("bdr")
+
+        result = x.check(basic_bdr_cluster)
+        assert len(result.errors) == 0
+        assert len(result.warnings) == 2
+
+    def test_apply_direct_path(self, basic_bdr_cluster):
+        """Converts a BDR-Always-ON / bdr_version 4 cluster straight to
+        PGD-X: modern 'enable_routing' key (not the legacy
+        'enable_proxy_routing'), Connection Manager enabled, no pgd-proxy
+        role added (harp-proxy is left alone for
+        upgrade_major_4to6.yml's own retirement step), and
+        upgrade_components defaults to postgres+pgdcli only."""
+        x = BDR4PGDX()
+        x._args = Namespace(
+            target_architecture="PGD-X",
+            pgd_proxy_routing="global",
+        )
+
+        basic_bdr_cluster.add_location("known")
+        basic_bdr_cluster.add_instance("hp", location_name="known")
+        basic_bdr_cluster.instances.with_name("hp").add_role("harp-proxy")
+        basic_bdr_cluster.add_instance("a", location_name="known")
+        basic_bdr_cluster.instances.with_name("a").add_role("bdr")
+        basic_bdr_cluster.add_instance("b", location_name="known")
+        basic_bdr_cluster.instances.with_name("b").add_role("bdr")
+
+        basic_bdr_cluster.vars.update(
+            {
+                "bdr_node_group": "basic",
+                "bdr_version": "4",
+                "postgres_flavour": "postgresql",
+            }
+        )
+
+        x.apply(basic_bdr_cluster)
+
+        top_group = next(
+            g for g in basic_bdr_cluster.vars["bdr_node_groups"] if g["name"] == "basic"
+        )
+        assert top_group["options"]["enable_routing"] is True
+        assert "enable_proxy_routing" not in top_group["options"]
+
+        assert (
+            basic_bdr_cluster.vars["postgres_conf_settings"][
+                "bdr.enable_builtin_connection_manager"
+            ]
+            == "true"
+        )
+        assert "pgd-proxy" not in basic_bdr_cluster.instances.with_name("hp")[0].roles
+        assert basic_bdr_cluster.vars["upgrade_components"] == "postgres, pgdcli"
+        assert basic_bdr_cluster.vars["bdr_version"] == "6"
+        assert basic_bdr_cluster.vars["pgd_flavour"] == "expanded"
+        assert basic_bdr_cluster.vars["failover_manager"] == "pgd"
+        assert basic_bdr_cluster.architecture == "PGD-X"
+
+    def test_apply_direct_path_rejects_non_bdr4(self, basic_bdr_cluster):
+        x = BDR4PGDX()
+        x._args = Namespace(target_architecture="PGD-X", pgd_proxy_routing="global")
+        basic_bdr_cluster.vars["bdr_version"] = "3"
+        with pytest.raises(ConfigureError):
+            x.apply(basic_bdr_cluster)
+
+    def test_apply_delegates_for_non_bdr_source(self, basic_pgd_cluster):
+        """For an already-migrated source, apply() must produce exactly
+        what PGD5PGDX.apply() would -- verified here via its
+        prerequisite guard, which fires identically either way."""
+        x = BDR4PGDX()
+        x._args = Namespace(target_architecture="PGD-X")
+        basic_pgd_cluster.vars["bdr_version"] = "5"
+
+        with pytest.raises(ConfigureError, match="postgres_conf_settings"):
+            x.apply(basic_pgd_cluster)
+
+    def test_description_direct_path(self, basic_bdr_cluster):
+        x = BDR4PGDX()
+        x._args = Namespace(target_architecture="PGD-X")
+        desc = x.description(basic_bdr_cluster)
+        assert desc._title == "Convert BDR-Always-ON directly to PGD-X"
+        assert any("Connection Manager" in item for item in desc._items)
+
+    def test_description_delegates_for_non_bdr_source(self, basic_pgd_cluster):
+        x = BDR4PGDX()
+        x._args = Namespace(target_architecture="PGD-X")
+
+        delegate = PGD5PGDX()
+        delegate._args = x._args
+
+        assert str(x.description(basic_pgd_cluster)) == str(
+            delegate.description(basic_pgd_cluster)
+        )
+
+
 class TestCommon:
     """test suite for Common transmogrifier"""
 
@@ -1047,27 +1247,58 @@ class TestBdrPackageVersion:
         basic_pgd_cluster.vars["bdr_package_version"] = "completely-bogus"
         assert len(x.check(basic_pgd_cluster).errors) == 0
 
-    def test_description_propagates_bad_cluster_vars_version(self, basic_pgd_cluster):
+    def test_description_discards_unparseable_stale_value_when_no_arg(
+        self, basic_pgd_cluster
+    ):
         """If cluster.vars["bdr_package_version"] is unparseable and no
-        --bdr-package-version arg was supplied to override it, a dry-run
-        must surface that as an error rather than silently producing a
-        description (epoch-prefix / wildcard syntax is easy to typo)."""
+        --bdr-package-version arg was supplied, apply() is going to drop
+        the stale value outright (see apply()'s no-arg branch) rather
+        than try to interpret it — so description() must predict that
+        same outcome instead of raising on the old, soon-to-be-discarded
+        value."""
         x = BdrPackageVersion()
         x._args = Namespace(bdr_package_version=None, target_architecture=None)
         basic_pgd_cluster.vars["bdr_package_version"] = "not-a-version"
         basic_pgd_cluster.vars["default_pgd_proxy_options"] = {"listen_port": 6432}
-        with pytest.raises(ConfigureError, match="Cannot parse package version"):
-            x.description(basic_pgd_cluster)
+        items = x.description(basic_pgd_cluster)._items
+        assert any("Remove bdr_package_version" in item for item in items)
 
-    def test_apply_propagates_bad_cluster_vars_version(self, basic_pgd_cluster):
-        """Apply mirrors description: no silent 'assume modern' fallback,
-        so a malformed value that slipped past check() surfaces here."""
+    def test_apply_discards_unparseable_stale_value_when_no_arg(
+        self, basic_pgd_cluster
+    ):
+        """Apply mirrors description: a malformed *existing* value with
+        no arg to override it is simply dropped, not parsed."""
         x = BdrPackageVersion()
         x._args = Namespace(bdr_package_version=None, target_architecture=None)
         basic_pgd_cluster.vars["bdr_package_version"] = "not-a-version"
         basic_pgd_cluster.vars["default_pgd_proxy_options"] = {"listen_port": 6432}
-        with pytest.raises(ConfigureError, match="Cannot parse package version"):
-            x.apply(basic_pgd_cluster)
+        x.apply(basic_pgd_cluster)
+        assert "bdr_package_version" not in basic_pgd_cluster.vars
+
+    def test_apply_removes_stale_bdr_package_version_when_no_arg(
+        self, basic_pgd_cluster
+    ):
+        """No --bdr-package-version arg: a pin left over from a previous
+        major-version line is dropped so the next `tpaexec upgrade`
+        installs the latest available version, rather than silently
+        becoming a no-op against a pin for the wrong line (see
+        docs/src/tpaexec-upgrade.md's package-version pinning warning)."""
+        x = BdrPackageVersion()
+        x._args = Namespace(bdr_package_version=None, target_architecture=None)
+        basic_pgd_cluster.vars["bdr_package_version"] = "4:4.4.1*"
+        x.apply(basic_pgd_cluster)
+        assert "bdr_package_version" not in basic_pgd_cluster.vars
+
+    def test_apply_overwrites_stale_bdr_package_version_when_arg_given(
+        self, basic_pgd_cluster
+    ):
+        """An explicit --bdr-package-version replaces any existing pin
+        rather than merely coexisting with it."""
+        x = BdrPackageVersion()
+        x._args = Namespace(bdr_package_version="5.9.0", target_architecture=None)
+        basic_pgd_cluster.vars["bdr_package_version"] = "4:4.4.1*"
+        x.apply(basic_pgd_cluster)
+        assert basic_pgd_cluster.vars["bdr_package_version"] == "5.9.0"
 
     def test_apply_records_version_arg(self, basic_pgd_cluster):
         """Supplying --bdr-package-version writes it into cluster.vars
