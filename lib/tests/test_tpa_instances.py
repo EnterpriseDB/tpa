@@ -146,6 +146,9 @@ def instances_with_kind(basic_cluster):
         "data", location_name="known", settings={"role": ["bdr"]}
     )
     basic_cluster.add_instance(
+        "ro", location_name="known", settings={"role": ["readonly", "bdr"]}
+    )
+    basic_cluster.add_instance(
         "other", location_name="known", settings={"role": ["barman"]}
     )
     return Instances(basic_cluster.instances)
@@ -209,10 +212,18 @@ class TestInstances:
             ("witness", ["w"]),
             ("standby", ["s"]),
             ("subscriber-only", ["so"]),
+            ("readonly", ["ro"]),
         ],
     )
     def test_instances_with_bdr_node_kind(self, instances_with_kind, input, expected):
-        """test with_bdr_node_kind function"""
+        """test with_bdr_node_kind function
+
+        A bdr+readonly instance (a logical standby node) must be classified
+        as its own 'readonly' kind, not fall through to 'data' -- otherwise
+        it would be miscounted as a data node wherever with_bdr_node_kind
+        is used to validate node counts (e.g. TPA-1663's CAMO-to-commit-scope
+        conversion, which requires exactly 2 data nodes per subgroup).
+        """
 
         assert instances_with_kind.with_bdr_node_kind(input).get_names() == expected
 

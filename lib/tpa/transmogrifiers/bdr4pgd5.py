@@ -259,8 +259,15 @@ class BDR4PGD5(Transmogrifier):
                     "same node group to enable CAMO"
                 )
 
-            members = instances.with_role("bdr").with_hostvar(
-                "bdr_child_group", value=subgroup
+            # Read-only (logical standby) nodes may legitimately share a
+            # subgroup with a CAMO pair, but they take no part in CAMO's
+            # synchronous commit protocol, so they must be excluded here --
+            # otherwise they get miscounted as a third "data" node (or as an
+            # unexplained extra member) and trip the check below.
+            members = (
+                instances.with_role("bdr")
+                .with_hostvar("bdr_child_group", value=subgroup)
+                .without_role("readonly")
             )
 
             data_nodes = members.with_bdr_node_kind("data")

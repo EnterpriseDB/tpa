@@ -66,7 +66,7 @@ class Instances(list):
 
     def with_bdr_node_kind(self, kind: str):
         """Returns a new collection of instances with the given BDR node kind
-        (witness, subscriber-only, standby, or data).
+        (witness, subscriber-only, standby, readonly, or data).
         """
 
         # XXX This duplicates bdr_node_kind in lib/filter_plugins/bdr.py as a
@@ -79,6 +79,12 @@ class Instances(list):
                     return "subscriber-only"
                 elif "standby" in role:
                     return "standby"
+                elif "readonly" in role:
+                    # A bdr+readonly instance is a logical standby node, not
+                    # a data node: it must not be counted as one (e.g. when
+                    # validating that a CAMO pair's subgroup has exactly 2
+                    # data nodes).
+                    return "readonly"
                 else:
                     return "data"
             else:
