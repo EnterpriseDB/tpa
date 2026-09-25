@@ -254,6 +254,22 @@ class BDR4PGDX(Transmogrifier):
         to *detect* the routing mode from existing options -- the
         caller already knows it via --pgd-proxy-routing -- so this is
         simpler than PgdproxyCM's equivalent pass.
+
+        This applies --pgd-proxy-routing's local/global distinction
+        unconditionally, even for a single-location cluster (e.g. the
+        "bronze"/"silver" BDR-Always-ON layouts), where the two modes
+        produce different bdr_node_groups shapes (global: the top-level
+        group routes; local: the one subgroup routes) despite there
+        being only one possible write leader either way. This is a
+        deliberate choice, not an oversight we forgot to special-case:
+        a single-location cluster today may grow more locations later,
+        at which point the distinction starts to matter, and EDB's PGD
+        docs don't say collapsing the two for a single location is
+        required or even preferable. Checked against the Connection
+        Manager overview/configuring/load-balancing pages, node
+        groups & subgroups, node management, the deployment-patterns
+        index, and the single-data-group pattern page specifically --
+        none of them address this case.
         """
         groups = cluster.vars["bdr_node_groups"]
 

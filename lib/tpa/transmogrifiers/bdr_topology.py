@@ -136,6 +136,16 @@ def build_location_node_groups(
                 )
 
             elif pgd_proxy_routing == "local":
+                # Applied even for a cluster with only one location
+                # (e.g. the "bronze"/"silver" BDR-Always-ON layouts),
+                # where this makes local routing produce a different
+                # shape from global despite there being only one
+                # possible write leader either way. Deliberate, not an
+                # oversight -- see BDR4PGDX._finalize_routing_state()'s
+                # docstring for the reasoning (a single-location
+                # cluster may grow more locations later, and EDB's PGD
+                # docs don't address collapsing the two for one
+                # location).
                 group["options"].update(
                     {
                         "enable_raft": True,
