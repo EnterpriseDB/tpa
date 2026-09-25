@@ -104,8 +104,9 @@
 
 # Ascertain the status/health of PgBouncer, pg-backup-api and Barman BEFORE upgrade
 # If any fail, the upgrade playbook will bail out.
-# NOTE: The Barman WAL-receiver is stopped after this play is run,
-# as we do not want new backup jobs to start mid-upgrade.
+# NOTE: The Barman WAL-receiver is stopped by a health-check task inside
+# this imported play (not afterwards), as we do not want new backup jobs
+# to start mid-upgrade.
 - name: Import pre-upgrade common-component health-checks
   import_playbook: "{{ tpa_dir }}/architectures/common/playbooks/pre_upgrade_checks.yml"
 
@@ -293,22 +294,25 @@
   # upgrade_major_4to5.yml, but using the v2 (pgd-cli/PGD6) command and
   # JSON shape used elsewhere for PGD-X (see "Determine write leader" in
   # upgrade_minor.yml), since the v1 `show-groups`/enable_proxy_routing
-  # shape doesn't apply to Connection Manager groups. Query whichever
-  # group actually has enable_routing: true, rather than assuming an
-  # index -- in global routing mode that's the top-level group, in local
-  # routing mode it's the location subgroup(s), and a non-routing group
-  # never elects a write leader at all.
+  # shape doesn't apply to Connection Manager groups. Query every group
+  # that actually has enable_routing: true, rather than assuming a single
+  # one -- in global routing mode that's the top-level group, in local
+  # routing mode it's every location subgroup, and a non-routing group
+  # never elects a write leader at all. Unlike the v1 `show-groups` call
+  # this replaces, `pgd group <name> show` is per-group, so we loop
+  # rather than querying all groups at once; `until` still applies its own
+  # retry budget to each loop item independently.
   - name: Wait for write leader election to complete
     command: >
-      {{ postgres_bin_dir }}/pgd group {{ routing_group_name }} show --summary -o json
+      {{ postgres_bin_dir }}/pgd group {{ item }} show --summary -o json
     register: pgd_group
     become_user: "{{ postgres_user }}"
     become: yes
+    loop: >-
+      {{ bdr_node_groups
+         | selectattr('options.enable_routing', 'equalto', true)
+         | map(attribute='name') | list }}
     vars:
-      routing_group_name: >-
-        {{ bdr_node_groups
-           | selectattr('options.enable_routing', 'equalto', true)
-           | map(attribute='name') | first }}
       leader_query: "[?info=='Write Leader']|[0].value"
       election_timeout: >-
         {{ cluster_facts.pg_settings["bdr.raft_global_election_timeout"]
@@ -329,7 +333,12 @@
   # Moved from a precondition (as in upgrade_major_5to6.yml) to a
   # postcondition here: for a direct 4→6 run, Connection Manager only
   # becomes active once the routing-enabled node groups above exist, so
-  # there is nothing meaningful to assert before this point.
+  # there is nothing meaningful to assert before this point. Guarded to
+  # first_bdr_primary only (like the write-leader wait above) because this
+  # playbook supports multi-batch runs via --update-hosts, and
+  # cluster_facts here reflects each host's own actual state -- without
+  # this guard, any host not yet upgraded to BDR6 in the current batch
+  # would fail this assert even though nothing is wrong.
   - name: Ensure that Connection Manager is now active
     assert:
       that:
@@ -337,6 +346,25 @@
         and cluster_facts["pg_settings"]["bdr.enable_builtin_connection_manager"]
       fail_msg: >-
         Connection Manager did not become active after upgrading this cluster
+    when:
+    - inventory_hostname == first_bdr_primary
+    - upgrade_selector|strict_selects('pgdcli') or upgrade_selector|strict_selects('all')
+
+  # The assert above only confirms the GUC is set; confirm Connection
+  # Manager is actually accepting connections before we retire harp-proxy,
+  # the same real connect-and-query check upgrade_minor.yml already uses.
+  # NOTE: this role filters bdr_node_groups by name == cluster_name, so
+  # like the write-leader wait before this fix, it only validates the
+  # top-level/global group's ports, not every local-routing location
+  # subgroup -- a known follow-on limitation of the shared role, not
+  # addressed here.
+  - name: Verify Connection Manager is actually accepting connections
+    include_role:
+      name: test
+      tasks_from: bdr6/ports.yml
+    when:
+    - inventory_hostname == first_bdr_primary
+    - upgrade_selector|strict_selects('pgdcli') or upgrade_selector|strict_selects('all')
 
 # harp-proxy has been serving traffic throughout the process above; now
 # that Connection Manager is confirmed active, we can retire it. Unlike
