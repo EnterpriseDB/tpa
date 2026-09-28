@@ -203,8 +203,17 @@ class BDR4PGD5(Transmogrifier):
                     if instance in instances.with_role("bdr").without_roles(
                         ["witness", "subscriber-only", "readonly"]
                     ):
+                        existing_bdr_node_options = (
+                            instance.get_hostvar("bdr_node_options") or {}
+                        )
+                        if not isinstance(existing_bdr_node_options, dict):
+                            raise ConfigureError(
+                                f"{instance.name}: bdr_node_options must be a "
+                                f"mapping, got "
+                                f"{type(existing_bdr_node_options).__name__}"
+                            )
                         instance.host_vars["bdr_node_options"] = {
-                            **(instance.host_vars.get("bdr_node_options") or {}),
+                            **existing_bdr_node_options,
                             "route_priority": 100,
                         }
 
