@@ -6,7 +6,9 @@
     This caused reconfigure to fail with "Cannot enable CAMO for subgroup
     ... Group must contain exactly 2 data nodes + 1 optional witness only"
     even though the CAMO pair itself was valid. Read-only nodes are now
-    excluded from the data node count.
+    excluded from the data node count. Read-only nodes also now get the
+    correct `standby` node_kind on the PGD side at deploy/create-node
+    time, instead of silently being recorded as `data` there too.
   type: bugfix
   jira_tickets:
   - TPA-1663

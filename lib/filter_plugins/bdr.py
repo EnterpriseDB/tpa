@@ -13,6 +13,12 @@ def bdr_node_kind(role: List[str]) -> str:
         return "subscriber-only"
     elif "standby" in role:
         return "standby"
+    elif "readonly" in role:
+        # A bdr+readonly instance is a logical standby node. PGD's real
+        # node_kind for it is "standby" (bdr.create_node only accepts
+        # data/standby/witness/subscriber-only) -- "readonly" is only ever
+        # a TPA role name, never a PGD node_kind value.
+        return "standby"
     else:
         return "data"
 

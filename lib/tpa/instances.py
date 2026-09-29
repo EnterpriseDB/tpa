@@ -70,7 +70,11 @@ class Instances(list):
         """
 
         # XXX This duplicates bdr_node_kind in lib/filter_plugins/bdr.py as a
-        # temporary helper function for convenience.
+        # temporary helper function for convenience, except for "readonly":
+        # this one returns the internal tag "readonly" (so callers can
+        # exclude these nodes from a "data" count), while the filter
+        # returns the real PGD node_kind value "standby" for the same
+        # instance, since "readonly" is never a valid PGD node_kind.
         def bdr_node_kind(role: List[str]) -> str:
             if "bdr" in role:
                 if "witness" in role:
