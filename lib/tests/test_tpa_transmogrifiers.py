@@ -697,6 +697,83 @@ class TestBDR4PGD5:
         assert len(scopes) == 1
         assert scopes[0]["name"] == "camo"
 
+    def test_bdr4pgd5_apply_merges_preexisting_bdr_node_options(
+        self, basic_bdr_cluster
+    ):
+        """route_priority is merged into an existing bdr_node_options dict,
+        not replacing it outright (TPA-1664).
+
+        Before the fix, BDR4PGD5 assigned a brand new
+        {"route_priority": 100} dict to instance.host_vars["bdr_node_options"],
+        silently dropping any other key the operator had already set there
+        by hand (e.g. a custom weight) before reconfigure.
+        """
+        basic_bdr_cluster.add_location("known")
+        basic_bdr_cluster.add_instance("a", location_name="known")
+        basic_bdr_cluster.instances.with_name("a").add_role("bdr")
+        a = basic_bdr_cluster.instances.with_name("a")[0]
+        a.set_hostvar(
+            "bdr_node_options", {"some_custom_key": "keep me", "route_priority": 50}
+        )
+
+        basic_bdr_cluster.vars.update({"bdr_node_group": "basic", "bdr_version": "4"})
+
+        x = BDR4PGD5()
+        x._args = Namespace(
+            target_architecture="PGD-Always-ON", pgd_proxy_routing="global"
+        )
+        x.apply(basic_bdr_cluster)
+
+        assert a.host_vars["bdr_node_options"] == {
+            "some_custom_key": "keep me",
+            "route_priority": 100,
+        }
+
+    def test_bdr4pgd5_apply_merges_cluster_level_bdr_node_options(
+        self, basic_bdr_cluster
+    ):
+        """route_priority is merged into a bdr_node_options dict inherited
+        from cluster_vars, not just one set directly on the instance
+        (TPA-1664 follow-up).
+        """
+        basic_bdr_cluster.add_location("known")
+        basic_bdr_cluster.add_instance("a", location_name="known")
+        basic_bdr_cluster.instances.with_name("a").add_role("bdr")
+        a = basic_bdr_cluster.instances.with_name("a")[0]
+        basic_bdr_cluster.set_var("bdr_node_options", {"weight": 50})
+
+        basic_bdr_cluster.vars.update({"bdr_node_group": "basic", "bdr_version": "4"})
+
+        x = BDR4PGD5()
+        x._args = Namespace(
+            target_architecture="PGD-Always-ON", pgd_proxy_routing="global"
+        )
+        x.apply(basic_bdr_cluster)
+
+        assert a.host_vars["bdr_node_options"] == {
+            "weight": 50,
+            "route_priority": 100,
+        }
+
+    def test_bdr4pgd5_apply_rejects_non_dict_bdr_node_options(self, basic_bdr_cluster):
+        """A non-mapping bdr_node_options raises a clear ConfigureError
+        instead of crashing with a raw TypeError (TPA-1664 follow-up).
+        """
+        basic_bdr_cluster.add_location("known")
+        basic_bdr_cluster.add_instance("a", location_name="known")
+        basic_bdr_cluster.instances.with_name("a").add_role("bdr")
+        a = basic_bdr_cluster.instances.with_name("a")[0]
+        a.set_hostvar("bdr_node_options", "not-a-dict")
+
+        basic_bdr_cluster.vars.update({"bdr_node_group": "basic", "bdr_version": "4"})
+
+        x = BDR4PGD5()
+        x._args = Namespace(
+            target_architecture="PGD-Always-ON", pgd_proxy_routing="global"
+        )
+        with pytest.raises(ConfigureError, match="must be a mapping"):
+            x.apply(basic_bdr_cluster)
+
 
 class TestPGD5PGDX:
     """test suite for PGD5PGDX class"""

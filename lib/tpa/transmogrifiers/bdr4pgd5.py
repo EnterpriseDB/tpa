@@ -197,11 +197,23 @@ class BDR4PGD5(Transmogrifier):
                             instance.host_vars["bdr_child_group"] = group["name"]
 
                     # Add route_priority to bdr data nodes that pgd-proxy
-                    # nodes can route to.
+                    # nodes can route to. Merge into any bdr_node_options
+                    # dict the instance already has (e.g. a hand-set custom
+                    # key in config.yml) instead of replacing it outright.
                     if instance in instances.with_role("bdr").without_roles(
                         ["witness", "subscriber-only", "readonly"]
                     ):
+                        existing_bdr_node_options = (
+                            instance.get_hostvar("bdr_node_options") or {}
+                        )
+                        if not isinstance(existing_bdr_node_options, dict):
+                            raise ConfigureError(
+                                f"{instance.name}: bdr_node_options must be a "
+                                f"mapping, got "
+                                f"{type(existing_bdr_node_options).__name__}"
+                            )
                         instance.host_vars["bdr_node_options"] = {
+                            **existing_bdr_node_options,
                             "route_priority": 100,
                         }
 

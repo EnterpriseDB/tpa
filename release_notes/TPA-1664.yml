@@ -1,0 +1,10 @@
+- summary: Fix reconfigure overwriting an instance's bdr_node_options
+  description: |
+    When reconfiguring a BDR4 cluster to PGD-Always-ON, setting route_priority
+    on a bdr_node_options entry replaced the instance's entire bdr_node_options
+    dict, silently dropping any other key that had been set there by hand
+    (e.g. a custom weight). The new route_priority value is now merged into
+    any existing bdr_node_options dict instead.
+  type: bugfix
+  jira_tickets:
+  - TPA-1664
