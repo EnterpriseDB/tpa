@@ -306,6 +306,16 @@
 # success. This must run unrestricted (hosts: role_bdr, not
 # role_bdr:&g_update_hosts), because first_bdr_primary may not itself be
 # part of update_hosts this run.
+#
+# The top group's Raft protocol_version only moves from 5xxx to 6xxx once
+# every node in the cluster runs PGD 6, so this check only makes sense then.
+# Whether that is true is asked of the cluster (bdr.group_versions_details),
+# never inferred from update_hosts: nodes may have been upgraded by an
+# earlier, partial run. Otherwise the check is skipped.
+#
+# Only the top-level group is checked. Subgroups run their own Raft and
+# report protocol_version 0, and a node that cannot be reached shows up with
+# an empty state and a NULL protocol_version.
 
 - name: Confirm Raft consensus has converged on the new protocol version
   any_errors_fatal: true
@@ -315,25 +325,57 @@
   environment: "{{ target_environment }}"
   hosts: role_bdr
   tasks:
+  - name: Check whether every node in the cluster is running PGD 6
+    postgresql_query:
+      conninfo: "{{ dsn|dbname(bdr_database) }}"
+      query: >
+        select count(*) = {{ groups['role_bdr']|length }}
+          and coalesce(bool_and(bdr_version ~ '^PGD 6'), false)
+          as all_pgd6
+        from bdr.group_versions_details;
+    register: bdr_versions
+    become_user: "{{ postgres_user }}"
+    become: yes
+    when:
+      inventory_hostname == first_bdr_primary
+
+  - name: Skip Raft protocol convergence check until all nodes run PGD 6
+    debug:
+      msg: >-
+        Not every node in the cluster is confirmed to be running PGD 6
+        (some are still on PGD 5, or could not be reached), so the Raft
+        protocol version is not expected to have moved yet. Skipping the
+        convergence check; run the upgrade again for the remaining nodes.
+    when:
+      - inventory_hostname == first_bdr_primary
+      - not bdr_versions.results[0].all_pgd6
+
   - name: Wait for the whole cluster to converge on the new Raft protocol version
     postgresql_query:
       conninfo: "{{ dsn|dbname(bdr_database) }}"
       query: >
-        select count(distinct protocol_version) = 1 as converged
-        from bdr.group_raft_details;
+        select count(*) = {{ groups['role_bdr']|length }}
+          and min(protocol_version) >= 6000
+          and count(distinct protocol_version) = 1 as converged
+        from bdr.group_raft_details
+        where node_group_name = (
+          select node_group_name from bdr.node_group
+          where node_group_parent_id = 0
+        ) and state <> ''
     register: bdr_protocol_converged
     vars:
       election_timeout: >-
         {{ cluster_facts.pg_settings["bdr.raft_global_election_timeout"]
            |default(6000) }}
-    until: bdr_protocol_converged.converged|default(false)
-    retries: "{{ (4*(election_timeout|int)/1000)|int }}"
-    delay: 1
+    until: bdr_protocol_converged.results[0].converged|default(false)
+    # About 30 election timeouts (3 minutes with the default of 6s)
+    retries: "{{ (30*(election_timeout|int)/1000/5)|int }}"
+    delay: 5
     become_user: "{{ postgres_user }}"
     become: yes
-    ignore_errors: yes
     when:
-      inventory_hostname == first_bdr_primary
+      - inventory_hostname == first_bdr_primary
+      - bdr_versions.results[0].all_pgd6
 
 - name: Stop monitoring proxy downtime
   # See the comment on "Start monitoring proxy downtime" above: this must
