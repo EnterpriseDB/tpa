@@ -127,6 +127,15 @@ the database with BDR enabled (default: bdrdb).
 You may optionally specify `--enable-camo` to set two data nodes in
 each region as CAMO partners.
 
+PGD's commit scope group evaluation only counts `data` nodes: a witness,
+logical standby (`readonly`), or subscriber-only node sharing a location
+with a CAMO pair is ignored by CAMO and does not count toward or against
+the required pair. However, `tpaexec configure` does not currently
+provide a flag to add such a node alongside `--enable-camo` in a fresh
+PGD-Always-ON build; today that topology is only produced by
+reconfiguring a [BDR-Always-ON "platinum"](architecture-BDR-Always-ON.md)
+cluster to PGD-Always-ON.
+
 You may optionally specify `--enable-pgd-probes [{http, https}]` to
 enable http(s) api endpoints that will allow to easily probe proxy's health.
 

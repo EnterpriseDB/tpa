@@ -186,6 +186,14 @@ Each entry must specify the `name` of the commit scope, the name of the
 `origin` group, and the commit scope `rule`. The groups must correspond
 to entries in `bdr_node_groups`.
 
+Group expressions in a `rule` (`ALL`, `ANY n`, `MAJORITY`) only count
+`data` nodes towards the group. Witness, subscriber-only, and logical
+standby (`readonly`) nodes belonging to the group are ignored, so a
+node of any of those kinds may coexist with a CAMO pair or other commit
+scope group without affecting how the rule is evaluated. See
+[commit scope rules](/pgd/latest/reference/commit-scopes/commit-scope-rules/)
+for details.
+
 If you set `bdr_commit_scopes` explicitly, TPA will create, alter, or
 drop commit scopes as needed to ensure that the database matches the
 configuration. If you do not set it, it will leave existing commit

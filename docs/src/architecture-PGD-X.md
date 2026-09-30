@@ -121,6 +121,15 @@ the database with BDR enabled (default: bdrdb).
 You may optionally specify `--enable-camo` to set two data nodes in
 each region as CAMO partners.
 
+PGD's commit scope group evaluation only counts `data` nodes: a witness,
+logical standby (`readonly`), or subscriber-only node sharing a location
+with a CAMO pair is ignored by CAMO and does not count toward or against
+the required pair. However, `tpaexec configure` does not currently
+provide a flag to add such a node alongside `--enable-camo` in a fresh
+PGD-X build; today that topology is only produced by reconfiguring a
+[BDR-Always-ON "platinum"](architecture-BDR-Always-ON.md) cluster to a
+PGD architecture.
+
 You may optionally change the ports that Connection Manager listens on
 for read-write and read-only connections, either with the
 `--read-write-port` and `--read-only-port` options to `tpaexec configure`

@@ -661,6 +661,42 @@ class TestBDR4PGD5:
                 req._applied = True
         assert x.is_ready(basic_bdr_cluster) is True
 
+    def test_bdr4pgd5_apply_camo_with_coexisting_readonly_node(self, basic_bdr_cluster):
+        """A bdr+readonly node sharing a CAMO pair's subgroup must not be
+        miscounted as a third 'data' node (TPA-1663).
+
+        with_bdr_node_kind() had no case for 'readonly', so a readonly
+        instance fell through to the 'data' branch. The CAMO-to-commit-scope
+        conversion below then saw 3 'data' nodes (the 2 CAMO primaries plus
+        the readonly node) in the subgroup and raised ConfigureError, even
+        though the CAMO pair itself is perfectly valid.
+        """
+        basic_bdr_cluster.add_location("known")
+        basic_bdr_cluster.add_instance("a", location_name="known")
+        basic_bdr_cluster.instances.with_name("a").add_role("bdr")
+        basic_bdr_cluster.add_instance("b", location_name="known")
+        basic_bdr_cluster.instances.with_name("b").add_role("bdr")
+        basic_bdr_cluster.add_instance("ro", location_name="known")
+        basic_bdr_cluster.instances.with_name("ro").add_role("bdr")
+        basic_bdr_cluster.instances.with_name("ro").add_role("readonly")
+
+        a = basic_bdr_cluster.instances.with_name("a")[0]
+        b = basic_bdr_cluster.instances.with_name("b")[0]
+        a.set_hostvar("bdr_node_camo_partner", "b")
+        b.set_hostvar("bdr_node_camo_partner", "a")
+
+        basic_bdr_cluster.vars.update({"bdr_node_group": "basic", "bdr_version": "4"})
+
+        x = BDR4PGD5()
+        x._args = Namespace(
+            target_architecture="PGD-Always-ON", pgd_proxy_routing="global"
+        )
+        x.apply(basic_bdr_cluster)
+
+        scopes = basic_bdr_cluster.vars["bdr_commit_scopes"]
+        assert len(scopes) == 1
+        assert scopes[0]["name"] == "camo"
+
     def test_bdr4pgd5_apply_merges_preexisting_bdr_node_options(
         self, basic_bdr_cluster
     ):
