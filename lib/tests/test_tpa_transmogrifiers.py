@@ -1283,19 +1283,14 @@ class TestBDR4PGDXRealWorldLayouts:
 
         assert len(cluster.vars["bdr_commit_scopes"]) == 1
 
-    def test_apply_camo_pair_with_coexisting_readonly_node_currently_fails(self):
-        """KNOWN PRE-EXISTING LIMITATION (inherited unchanged from
-        BDR4PGD5, not introduced by BDR4PGDX): platinum-shaped
-        locations have a bdr+readonly node sharing the same subgroup as
-        the two CAMO-eligible primaries. with_bdr_node_kind() has no
-        'readonly' case, so a readonly node is classified as plain
-        'data' kind -- convert_camo_pairs_to_commit_scopes() then counts
-        3 'data' nodes in the subgroup (2 primaries + 1 readonly) and
-        raises, even though the CAMO pair itself (the 2 primaries) is
-        perfectly valid. This reproduces on BDR4PGD5 too, since the
-        logic is shared verbatim (see bdr_topology.py) -- flagged back
-        rather than fixed here, since a fix would change already-shipped
-        BDR4PGD5 behaviour, not just this new path."""
+    def test_apply_camo_pair_with_coexisting_readonly_node(self):
+        """platinum-shaped locations have a bdr+readonly node sharing
+        the same subgroup as the two CAMO-eligible primaries.
+        with_bdr_node_kind() excludes readonly nodes from the subgroup's
+        CAMO-eligible members (TPA-1663), so the readonly node is no
+        longer miscounted as a third 'data' node -- the CAMO pair itself
+        (the 2 primaries) converts cleanly, same as the plain
+        witness-coexistence case above."""
         cluster = _build_layout(Cluster("basic", "BDR-Always-ON", "docker"), "platinum")
         cluster.vars.update({"bdr_node_group": "basic", "bdr_version": "4"})
 
@@ -1310,8 +1305,9 @@ class TestBDR4PGDXRealWorldLayouts:
 
         x = BDR4PGDX()
         x._args = Namespace(target_architecture="PGD-X", pgd_proxy_routing="global")
-        with pytest.raises(ConfigureError, match="Cannot enable CAMO for subgroup"):
-            x.apply(cluster)
+        x.apply(cluster)
+
+        assert len(cluster.vars["bdr_commit_scopes"]) == 1
 
     def test_apply_preserves_preexisting_bdr_child_group_override(self):
         """A bdr_child_group already set by hand before reconfigure
@@ -1329,16 +1325,11 @@ class TestBDR4PGDXRealWorldLayouts:
 
         assert first_bdr.host_vars["bdr_child_group"] == "custom_group_name"
 
-    def test_apply_overwrites_preexisting_bdr_node_options_wholesale(self):
-        """KNOWN PRE-EXISTING BEHAVIOUR (inherited unchanged from
-        BDR4PGD5, not introduced by BDR4PGDX): unlike bdr_child_group,
-        an existing bdr_node_options dict is replaced outright with
-        {"route_priority": 100}, not merged -- any other key a user had
-        set there by hand (e.g. a custom weight) is silently lost. This
-        reproduces on BDR4PGD5 too, since the logic is shared verbatim
-        -- flagged back rather than changed here, since a fix would
-        change already-shipped BDR4PGD5 behaviour (a merge vs. replace
-        design decision), not just this new path."""
+    def test_apply_merges_preexisting_bdr_node_options(self):
+        """Like bdr_child_group, an existing bdr_node_options dict is
+        merged into, not replaced outright: route_priority is added/
+        updated but any other key a user had set there by hand (e.g. a
+        custom weight) survives (TPA-1664)."""
         cluster = _build_layout(Cluster("basic", "BDR-Always-ON", "docker"), "silver")
         cluster.vars.update({"bdr_node_group": "basic", "bdr_version": "4"})
         first_bdr = cluster.instances.with_role("bdr")[0]
@@ -1350,7 +1341,10 @@ class TestBDR4PGDXRealWorldLayouts:
         x._args = Namespace(target_architecture="PGD-X", pgd_proxy_routing="global")
         x.apply(cluster)
 
-        assert first_bdr.host_vars["bdr_node_options"] == {"route_priority": 100}
+        assert first_bdr.host_vars["bdr_node_options"] == {
+            "some_custom_key": "keep me",
+            "route_priority": 100,
+        }
 
     def test_apply_normalises_pgextended_postgres_flavour(self):
         """The CI upgrade matrix explicitly notes that pgextended

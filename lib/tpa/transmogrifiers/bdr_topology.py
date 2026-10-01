@@ -117,11 +117,23 @@ def build_location_node_groups(
                         instance.host_vars["bdr_child_group"] = group["name"]
 
                 # Add route_priority to bdr data nodes that pgd-proxy
-                # nodes can route to.
+                # nodes can route to. Merge into any bdr_node_options
+                # dict the instance already has (e.g. a hand-set custom
+                # key in config.yml) instead of replacing it outright.
                 if instance in instances.with_role("bdr").without_roles(
                     ["witness", "subscriber-only", "readonly"]
                 ):
+                    existing_bdr_node_options = (
+                        instance.get_hostvar("bdr_node_options") or {}
+                    )
+                    if not isinstance(existing_bdr_node_options, dict):
+                        raise ConfigureError(
+                            f"{instance.name}: bdr_node_options must be a "
+                            f"mapping, got "
+                            f"{type(existing_bdr_node_options).__name__}"
+                        )
                     instance.host_vars["bdr_node_options"] = {
+                        **existing_bdr_node_options,
                         "route_priority": 100,
                     }
 
@@ -202,8 +214,15 @@ def convert_camo_pairs_to_commit_scopes(cluster):
                 "same node group to enable CAMO"
             )
 
-        members = instances.with_role("bdr").with_hostvar(
-            "bdr_child_group", value=subgroup
+        # Read-only (logical standby) nodes may legitimately share a
+        # subgroup with a CAMO pair, but they take no part in CAMO's
+        # synchronous commit protocol, so they must be excluded here --
+        # otherwise they get miscounted as a third "data" node (or as an
+        # unexplained extra member) and trip the check below.
+        members = (
+            instances.with_role("bdr")
+            .with_hostvar("bdr_child_group", value=subgroup)
+            .without_role("readonly")
         )
 
         data_nodes = members.with_bdr_node_kind("data")
