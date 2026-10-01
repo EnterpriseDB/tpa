@@ -1175,9 +1175,9 @@ class TestBDR4PGDXRealWorldLayouts:
 
     def test_apply_gold_three_locations_with_witness_only(self):
         """gold has 3 locations, one of them witness-only: that
-        subgroup must get enable_raft=False and routing disabled
-        regardless of the requested routing mode, while the two normal
-        locations follow the requested mode."""
+        subgroup must get routing disabled and raft enabled (never both
+        off, which PGD 5.9+ rejects) regardless of the requested routing
+        mode, while the two normal locations follow the requested mode."""
         cluster = _build_layout(Cluster("basic", "BDR-Always-ON", "docker"), "gold")
         cluster.vars.update({"bdr_node_group": "basic", "bdr_version": "4"})
         x = BDR4PGDX()
@@ -1191,7 +1191,7 @@ class TestBDR4PGDXRealWorldLayouts:
         }
         assert len(subgroups) == 3
         witness_only_sub = subgroups["farknown"]
-        assert witness_only_sub["options"]["enable_raft"] is False
+        assert witness_only_sub["options"]["enable_raft"] is True
         assert witness_only_sub["options"]["enable_routing"] is False
 
         for loc_name in ("known", "reknown"):
@@ -1846,3 +1846,116 @@ class TestBDR4PGD5ReadListenPort:
         proxy_options = basic_bdr_cluster.vars["default_pgd_proxy_options"]
         assert proxy_options["listen_port"] == 6432
         assert proxy_options["read_listen_port"] == DEFAULT_READ_LISTEN_PORT
+
+
+class TestBDR4PGDXFollowUps:
+    """Direct-path behaviour for witness-only groups, HARP http options,
+    bdr_version validation and CAMO error messages."""
+
+    @staticmethod
+    def _apply(layout_name, pgd_proxy_routing, **cluster_vars):
+        cluster = _build_layout(
+            Cluster("basic", "BDR-Always-ON", "docker"), layout_name
+        )
+        cluster.vars.update({"bdr_node_group": "basic", "bdr_version": "4"})
+        cluster.vars.update(cluster_vars)
+        x = BDR4PGDX()
+        x._args = Namespace(
+            target_architecture="PGD-X", pgd_proxy_routing=pgd_proxy_routing
+        )
+        x.apply(cluster)
+        return cluster
+
+    @pytest.mark.parametrize("layout_name", sorted(_BDR_ALWAYS_ON_LAYOUTS))
+    @pytest.mark.parametrize("pgd_proxy_routing", ["global", "local"])
+    def test_no_subgroup_has_routing_and_raft_both_disabled(
+        self, layout_name, pgd_proxy_routing
+    ):
+        cluster = self._apply(layout_name, pgd_proxy_routing)
+        for group in cluster.vars["bdr_node_groups"]:
+            if "parent_group_name" not in group:
+                continue
+            options = group["options"]
+            assert options.get("enable_routing") or options.get("enable_raft")
+
+    @pytest.mark.parametrize(
+        "pgd_proxy_routing, routing_group",
+        [("global", "basic"), ("local", None)],
+    )
+    def test_harp_http_options_move_to_routing_group(
+        self, pgd_proxy_routing, routing_group
+    ):
+        cluster = self._apply(
+            "gold",
+            pgd_proxy_routing,
+            harp_http_options={"enable": True, "secure": True, "port": 9090},
+        )
+        routing = [
+            g
+            for g in cluster.vars["bdr_node_groups"]
+            if str(g.get("options", {}).get("enable_routing")).lower() == "true"
+        ]
+        assert routing
+        if routing_group:
+            assert [g["name"] for g in routing] == [routing_group]
+        for group in cluster.vars["bdr_node_groups"]:
+            options = group.get("options", {})
+            if group in routing:
+                assert options["http_port"] == 9090
+                assert options["use_https"] is True
+            else:
+                assert "http_port" not in options
+                assert "use_https" not in options
+        assert "pgd_http_options" not in cluster.vars
+        # harp roles still run until harp-proxy is retired
+        assert cluster.vars["harp_http_options"]["port"] == 9090
+
+    def test_harp_http_options_without_port_only_sets_use_https(self):
+        cluster = self._apply(
+            "silver", "global", harp_http_options={"enable": True, "secure": True}
+        )
+        options = cluster.vars["bdr_node_groups"][0]["options"]
+        assert options["use_https"] is True
+        assert "http_port" not in options
+
+    @pytest.mark.parametrize(
+        "value, message",
+        [
+            (4, "quoted string"),
+            (None, "is not set"),
+            ("3", "only bdr_version 4 is supported"),
+        ],
+    )
+    def test_check_rejects_bad_bdr_version(self, value, message):
+        cluster = _build_layout(Cluster("basic", "BDR-Always-ON", "docker"), "silver")
+        cluster.vars["bdr_version"] = value
+        x = BDR4PGDX()
+        x._args = Namespace(pgd_proxy_routing="global")
+        errors = x.check(cluster).errors
+        assert any(message in e for e in errors)
+
+    def test_camo_error_messages_name_the_instances(self):
+        def apply_with(setup):
+            cluster = _build_layout(
+                Cluster("basic", "BDR-Always-ON", "docker"), "silver"
+            )
+            cluster.vars.update({"bdr_node_group": "basic", "bdr_version": "4"})
+            setup(cluster.instances)
+            x = BDR4PGDX()
+            x._args = Namespace(target_architecture="PGD-X", pgd_proxy_routing="global")
+            with pytest.raises(ConfigureError) as exc:
+                x.apply(cluster)
+            return str(exc.value)
+
+        message = apply_with(
+            lambda i: i.with_name("n1").set_hostvar("bdr_node_camo_partner", "nope")
+        )
+        assert "nope" in message and "n1" in message and "{" not in message
+
+        def mismatched_groups(i):
+            i.with_name("n1").set_hostvar("bdr_node_camo_partner", "n2")
+            i.with_name("n2").set_hostvar("bdr_node_camo_partner", "n1")
+            i.with_name("n2").set_hostvar("bdr_child_group", "elsewhere")
+
+        message = apply_with(mismatched_groups)
+        assert "n2" in message and "elsewhere" in message and "{" not in message

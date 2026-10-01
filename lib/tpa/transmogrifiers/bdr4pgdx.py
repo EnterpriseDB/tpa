@@ -138,13 +138,9 @@ class BDR4PGDX(Transmogrifier):
 
         res = CheckResult()
 
-        bdr_version = cluster.vars.get("bdr_version")
-        if bdr_version != "4":
-            res.error(
-                "Don't know how to convert a BDR-Always-ON cluster running "
-                f"bdr_version {bdr_version} directly to PGD-X "
-                "(only bdr_version 4 is supported for the direct path)"
-            )
+        version_error = self._bdr_version_error(cluster.vars.get("bdr_version"))
+        if version_error:
+            res.error(version_error)
 
         pgd_proxy_routing = self.args.pgd_proxy_routing
         if pgd_proxy_routing not in ("global", "local"):
@@ -191,11 +187,9 @@ class BDR4PGDX(Transmogrifier):
             self._delegate().apply(cluster)
             return
 
-        bdr_version = cluster.vars.get("bdr_version")
-        if bdr_version != "4":
-            raise ConfigureError(
-                f"Don't know how to convert bdr_version {bdr_version} directly to PGD-X"
-            )
+        version_error = self._bdr_version_error(cluster.vars.get("bdr_version"))
+        if version_error:
+            raise ConfigureError(version_error)
 
         # Same topology-building logic as BDR4PGD5's 4->5 hop, but writing
         # the modern 'enable_routing' key directly -- we're skipping the
@@ -205,6 +199,7 @@ class BDR4PGDX(Transmogrifier):
             cluster, pgd_proxy_routing, routing_key="enable_routing"
         )
         self._finalize_routing_state(cluster, pgd_proxy_routing)
+        self._migrate_http_options(cluster)
         convert_camo_pairs_to_commit_scopes(cluster)
 
         # Change postgres_flavour from pgextended to edbpge, the same
@@ -234,6 +229,57 @@ class BDR4PGDX(Transmogrifier):
         cluster.vars["bdr_version"] = "6"
         cluster.vars["pgd_flavour"] = "expanded"
         cluster._architecture = self.args.target_architecture
+
+    @staticmethod
+    def _bdr_version_error(bdr_version):
+        """Return an error message if bdr_version isn't the string "4".
+
+        config.yml stores bdr_version as a quoted string; a bare YAML
+        integer 4 is a hand-edit mistake, so say so instead of printing
+        a confusing "bdr_version 4" in the message.
+        """
+        if bdr_version == "4":
+            return None
+        if bdr_version is None:
+            return (
+                "bdr_version is not set in cluster_vars; it must be the "
+                "string '4' to convert a BDR-Always-ON cluster directly "
+                "to PGD-X"
+            )
+        if not isinstance(bdr_version, str):
+            return (
+                f"bdr_version must be a quoted string ('4'), not "
+                f"{type(bdr_version).__name__} {bdr_version!r}; fix it in "
+                "config.yml"
+            )
+        return (
+            "Don't know how to convert a BDR-Always-ON cluster running "
+            f"bdr_version {bdr_version} directly to PGD-X "
+            "(only bdr_version 4 is supported for the direct path)"
+        )
+
+    def _migrate_http_options(self, cluster):
+        """Translate HARP's http settings to Connection Manager's.
+
+        Connection Manager reads http_port and use_https from the group
+        that has routing enabled (see CONNECTION_MANAGER_OPTIONS in
+        lib/tpa/architectures/pgd.py), so harp_http_options' port and
+        secure keys move there, as PgdproxyCM does for pgd_http_options.
+        harp_http_options itself stays: the harp roles still run until
+        upgrade_major_4to6.yml retires harp-proxy. pgd_http_options (copied
+        from it by build_location_node_groups) is only read by pgd-proxy,
+        which PGD-X doesn't use, so drop it.
+        """
+        http_options = cluster.vars.get("harp_http_options") or {}
+        for group in cluster.vars["bdr_node_groups"]:
+            options = group.get("options") or {}
+            if str(options.get("enable_routing")).lower() != "true":
+                continue
+            if "port" in http_options:
+                options["http_port"] = http_options["port"]
+            if "secure" in http_options:
+                options["use_https"] = http_options["secure"]
+        cluster.vars.pop("pgd_http_options", None)
 
     def _finalize_routing_state(self, cluster, pgd_proxy_routing):
         """Make every group's routing state explicit for the requested mode.
@@ -287,6 +333,20 @@ class BDR4PGDX(Transmogrifier):
                 options = group.setdefault("options", {})
                 options.setdefault("enable_raft", True)
                 options["enable_routing"] = False
+
+        # Corrective pass, as in PgdproxyCM: PGD 5.9+ rejects a group with
+        # both routing and raft disabled (and raft can't be turned off again
+        # once on), which is what a witness-only location's group gets from
+        # build_location_node_groups().
+        for group in groups:
+            if "parent_group_name" not in group:
+                continue
+            options = group.setdefault("options", {})
+            if (
+                str(options.get("enable_routing", "false")).lower() == "false"
+                and str(options.get("enable_raft", "false")).lower() == "false"
+            ):
+                options["enable_raft"] = True
 
     def description(self, cluster):
         if not self._is_direct_path(cluster):

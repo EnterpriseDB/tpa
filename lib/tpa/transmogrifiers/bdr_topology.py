@@ -198,7 +198,7 @@ def convert_camo_pairs_to_commit_scopes(cluster):
         if not partner:
             raise ConfigureError(
                 f"Can't find CAMO partner named {partner_name} for "
-                "instance {instance.name}"
+                f"instance {instance.name}"
             )
 
         # To enable CAMO, the partners must be in the same subgroup, and the
@@ -210,7 +210,7 @@ def convert_camo_pairs_to_commit_scopes(cluster):
         if subgroup != partner_group:
             raise ConfigureError(
                 f"Instances {instance.name} (group: {subgroup}) and "
-                "{partner_name} (group: {partner_group}) must be in the "
+                f"{partner_name} (group: {partner_group}) must be in the "
                 "same node group to enable CAMO"
             )
 
