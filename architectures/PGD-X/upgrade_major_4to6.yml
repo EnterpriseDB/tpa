@@ -437,7 +437,13 @@
   # never elects a write leader at all. Unlike the v1 `show-groups` call
   # this replaces, `pgd group <name> show` is per-group, so we loop
   # rather than querying all groups at once; `until` still applies its own
-  # retry budget to each loop item independently.
+  # retry budget to each loop item independently. Some groups (e.g. a
+  # subscriber-only group) may have no 'options' key, or no
+  # 'enable_routing' key within it, at all -- selectattr('options.
+  # enable_routing', ...) would raise AnsibleUndefinedVariable on those
+  # rather than evaluating falsy, so filter through try_subkey (same
+  # pattern used in roles/postgres/bdr/tasks/bdr6/post-join.yml) to treat
+  # a missing key as "not routing-enabled" instead of crashing.
   - name: Wait for write leader election to complete
     command: >
       {{ postgres_bin_dir }}/pgd group {{ item }} show --summary -o json
@@ -446,8 +452,12 @@
     become: yes
     loop: >-
       {{ bdr_node_groups
-         | selectattr('options.enable_routing', 'equalto', true)
-         | map(attribute='name') | list }}
+         | map(attribute='name')
+         | zip(bdr_node_groups
+               | map('try_subkey', 'options.enable_routing', False)
+               | map('bool'))
+         | selectattr('1')
+         | map(attribute='0') | list }}
     vars:
       leader_query: "[?info=='Write Leader']|[0].value"
       election_timeout: >-
@@ -489,9 +499,11 @@
   # The assert above only confirms the GUC is set; confirm Connection
   # Manager is actually accepting connections before we retire harp-proxy,
   # the same real connect-and-query check upgrade_minor.yml already uses.
-  # NOTE: this role filters bdr_node_groups by name == cluster_name, so
-  # like the write-leader wait before this fix, it only validates the
-  # top-level/global group's ports, not every local-routing location
+  # NOTE: this role checks first_bdr_primary's own group (its subgroup
+  # under local routing, or the top-level group under global routing),
+  # falling back to the top-level group if that group sets no ports of
+  # its own. So, like the write-leader wait before this fix, it only
+  # validates one group's ports, not every local-routing location
   # subgroup -- a known follow-on limitation of the shared role, not
   # addressed here.
   - name: Verify Connection Manager is actually accepting connections
