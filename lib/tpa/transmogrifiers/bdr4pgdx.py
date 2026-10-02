@@ -352,6 +352,21 @@ class BDR4PGDX(Transmogrifier):
         if not self._is_direct_path(cluster):
             return self._delegate().description(cluster)
 
+        # describe() (transmogrifier.py) never calls check() -- only
+        # is_applicable()/description() -- so without this, --describe
+        # would silently print a plausible-looking description even with
+        # a missing/invalid --pgd-proxy-routing or a bad bdr_version.
+        # Raise the same errors check()/apply() would.
+        version_error = self._bdr_version_error(cluster.vars.get("bdr_version"))
+        if version_error:
+            raise ConfigureError(version_error)
+
+        pgd_proxy_routing = self.args.pgd_proxy_routing
+        if pgd_proxy_routing not in ("global", "local"):
+            raise ConfigureError(
+                f"--pgd-proxy-routing must be 'global' or 'local', got '{pgd_proxy_routing}'"
+            )
+
         items = [
             "Define bdr_node_groups with Connection Manager routing",
             "Change failover_manager to pgd",

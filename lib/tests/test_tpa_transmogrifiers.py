@@ -1003,10 +1003,38 @@ class TestBDR4PGDX:
 
     def test_description_direct_path(self, basic_bdr_cluster):
         x = BDR4PGDX()
-        x._args = Namespace(target_architecture="PGD-X")
+        x._args = Namespace(target_architecture="PGD-X", pgd_proxy_routing="global")
+        basic_bdr_cluster.vars["bdr_version"] = "4"
         desc = x.description(basic_bdr_cluster)
         assert desc._title == "Convert BDR-Always-ON directly to PGD-X"
         assert any("Connection Manager" in item for item in desc._items)
+
+    def test_description_direct_path_rejects_non_bdr4(self, basic_bdr_cluster):
+        """--describe never calls check(), so description() must validate
+        bdr_version itself -- otherwise a bad value would silently print a
+        plausible-looking description instead of failing fast."""
+        x = BDR4PGDX()
+        x._args = Namespace(target_architecture="PGD-X", pgd_proxy_routing="global")
+        basic_bdr_cluster.vars["bdr_version"] = "3"
+        with pytest.raises(ConfigureError, match="bdr_version 3"):
+            x.description(basic_bdr_cluster)
+
+    @pytest.mark.parametrize(
+        "pgd_proxy_routing",
+        [None, "invalid"],
+    )
+    def test_description_direct_path_rejects_bad_pgd_proxy_routing(
+        self, pgd_proxy_routing, basic_bdr_cluster
+    ):
+        """Same rationale as test_description_direct_path_rejects_non_bdr4,
+        for the other precondition check() enforces."""
+        x = BDR4PGDX()
+        x._args = Namespace(
+            target_architecture="PGD-X", pgd_proxy_routing=pgd_proxy_routing
+        )
+        basic_bdr_cluster.vars["bdr_version"] = "4"
+        with pytest.raises(ConfigureError, match="--pgd-proxy-routing"):
+            x.description(basic_bdr_cluster)
 
     def test_description_delegates_for_non_bdr_source(self, basic_pgd_cluster):
         x = BDR4PGDX()
