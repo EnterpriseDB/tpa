@@ -1906,6 +1906,42 @@ class TestBDR4PGDXFollowUps:
             options = group["options"]
             assert options.get("enable_routing") or options.get("enable_raft")
 
+    @pytest.mark.parametrize("pgd_proxy_routing", ["global", "local"])
+    def test_subscriber_only_group_always_has_options(self, pgd_proxy_routing):
+        """build_location_node_groups() creates the subscriber-only group
+        (when subscriber-only instances exist) up front, outside the
+        per-location loop that gives every other subgroup an explicit
+        options dict -- under local routing specifically, _finalize_
+        routing_state() used to only touch the top-level group by name,
+        leaving subscriber-only with no options key at all. That shape
+        crashes upgrade_major_4to6.yml's
+        selectattr('options.enable_routing', 'equalto', true) with
+        AnsibleUndefinedVariable instead of evaluating falsy."""
+        cluster = Cluster("basic", "BDR-Always-ON", "docker")
+        cluster.add_location("known")
+        cluster.add_instance("a", location_name="known")
+        cluster.instances.with_name("a").add_role("bdr")
+        cluster.add_instance("b", location_name="known")
+        cluster.instances.with_name("b").add_role("bdr")
+        cluster.add_instance("s", location_name="known")
+        cluster.instances.with_name("s").add_role("bdr")
+        cluster.instances.with_name("s").add_role("subscriber-only")
+        cluster.vars.update({"bdr_node_group": "basic", "bdr_version": "4"})
+
+        x = BDR4PGDX()
+        x._args = Namespace(
+            target_architecture="PGD-X", pgd_proxy_routing=pgd_proxy_routing
+        )
+        x.apply(cluster)
+
+        subscriber_group = next(
+            g
+            for g in cluster.vars["bdr_node_groups"]
+            if g.get("node_group_type") == "subscriber-only"
+        )
+        assert "enable_routing" in subscriber_group["options"]
+        assert subscriber_group["options"]["enable_routing"] is False
+
     @pytest.mark.parametrize(
         "pgd_proxy_routing, routing_group",
         [("global", "basic"), ("local", None)],

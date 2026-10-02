@@ -326,6 +326,22 @@ class BDR4PGDX(Transmogrifier):
             top_options = top_level_group.setdefault("options", {})
             top_options.setdefault("enable_raft", True)
             top_options.setdefault("enable_routing", False)
+
+            # Location subgroups already get an explicit enable_routing key
+            # from build_location_node_groups()'s own per-location loop. The
+            # subscriber-only group, when present, is a separate, special
+            # group created once up front that never goes through that loop
+            # -- without this, it would have no options key at all under
+            # local routing (the global branch below already covers it via
+            # its blanket loop over every parent_group_name group), and
+            # upgrade_major_4to6.yml's selectattr('options.enable_routing',
+            # ...) would crash with AnsibleUndefinedVariable rather than
+            # evaluating falsy.
+            for group in groups:
+                if group.get("node_group_type") == "subscriber-only":
+                    options = group.setdefault("options", {})
+                    options.setdefault("enable_raft", True)
+                    options.setdefault("enable_routing", False)
         elif pgd_proxy_routing == "global":
             for group in groups:
                 if "parent_group_name" not in group:
