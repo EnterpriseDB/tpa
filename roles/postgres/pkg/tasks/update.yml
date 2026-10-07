@@ -36,6 +36,31 @@
   when: >
     target_bdr_version is version('5','<')
 
+# A block's inherited `when:` is evaluated separately for each child
+# task, in that task's own variable scope -- so putting this condition
+# directly on the block below is a trap: "Fetch pgextended packages"'
+# own `vars:` sets postgres_flavour to init_postgres_flavour
+# ('pgextended') for itself, and that's the value substituted into the
+# inherited `postgres_flavour == 'edbpge'` check for that one task,
+# making it always false. Confirmed live: the task was silently skipped,
+# _all_pgextended_packages was never populated, and the second task
+# (which has no local vars: override, so it sees the real ambient
+# 'edbpge') ran its package removal against an empty list -- a silent
+# no-op that left the old pgextended-flavoured core packages
+# (postgresql-14 and siblings) installed alongside the new edbpge-family
+# ones, with whichever the running postgres.service unit still pointed
+# at left looking for a since-removed bdr.so on its next restart
+# ("could not access file bdr", TPA-1671). Computing the condition here,
+# in ambient scope with no vars: of its own, and giving the block a
+# single fact reference instead, avoids the trap entirely.
+- name: Determine whether we are switching from pgextended to edbpge
+  set_fact:
+    _switching_pgextended_to_edbpge: "{{
+        target_bdr_version is version('5','>=')
+        and init_postgres_flavour == 'pgextended'
+        and postgres_flavour == 'edbpge'
+      }}"
+
 - name: Remove pgextended when switching to edbpge
   block:
   - name: Fetch pgextended packages
@@ -51,10 +76,7 @@
     package:
       name: "{{ _all_pgextended_packages|default([]) }}"
       state: absent
-  when:
-  - target_bdr_version is version('5','>=')
-  - init_postgres_flavour == 'pgextended'
-  - postgres_flavour == 'edbpge'
+  when: _switching_pgextended_to_edbpge
 
 - name: BDR3 package removal
   block:
