@@ -43,6 +43,29 @@
           |map(attribute='options')|list }}"
     group_options: "{{ _own_group_options + _top_group_options }}"
 
+# Right after Connection Manager is cut over (enable_routing flipped on,
+# or a node just restarted into it), its port is already accepting TCP
+# connections, but its internal routing/node-health state can take a
+# moment to recognise every member of the group -- querying too soon
+# fails at the Postgres protocol level ("FATAL: runtime error: no nodes
+# available"), not as a TCP-level refusal, so wait_for-ing the port
+# wouldn't help here; retry the actual connect-and-query instead.
+#
+# A node-group swap (e.g. the direct BDR4->PGD6 upgrade replacing the old
+# BDR4 group with a new PGD6 one) can make this take much longer than a
+# simple cutover: confirmed live, Connection Manager's own log shows it
+# losing and re-establishing consensus around such a swap, then reporting
+# "no nodes available" to every client for 87+ seconds before a 30x2s
+# (~60s) budget gave up -- with no sign of recovering yet. There's no
+# SQL/pgd-cli signal for Connection Manager's own internal readiness to
+# poll instead (same situation bdr6/init.yml's create_node_group retry
+# documents), so widen the blind retry budget instead, scaled by
+# bdr.raft_global_election_timeout the same way the write-leader-election
+# wait and the Raft-protocol-convergence wait elsewhere in the 4to6/5to6
+# upgrade playbooks already do: about 30 election timeouts (3 minutes at
+# the default 6s), matching upgrade_major_5to6.yml's budget for the same
+# class of post-topology-change settling.
+
 - name: connect to Connection Manager read-only dsn
   postgresql_query:
     conninfo: "{{ postgres_dsn|dbname(bdr_database, user=postgres_user, port=read_only_port, host='127.0.0.1') }}"
@@ -52,9 +75,16 @@
       WHERE pid = pg_backend_pid()
   become_user: "{{ postgres_user }}"
   become: yes
+  register: _cm_ro_check
+  until: _cm_ro_check is succeeded
+  retries: "{{ (30*(election_timeout|int)/1000/5)|int }}"
+  delay: 5
   vars:
     _task_environment:
       PGPASSWORD: "{{ vars['%s_password' % postgres_user] }}"
+    election_timeout: >-
+      {{ cluster_facts.pg_settings["bdr.raft_global_election_timeout"]
+         |default(6000) }}
   environment: "{{ target_environment|combine(_task_environment) }}"
 
 - name: connect to Connection Manager read-write dsn
@@ -66,7 +96,14 @@
       WHERE pid = pg_backend_pid()
   become_user: "{{ postgres_user }}"
   become: yes
+  register: _cm_rw_check
+  until: _cm_rw_check is succeeded
+  retries: "{{ (30*(election_timeout|int)/1000/5)|int }}"
+  delay: 5
   vars:
     _task_environment:
       PGPASSWORD: "{{ vars['%s_password' % postgres_user] }}"
+    election_timeout: >-
+      {{ cluster_facts.pg_settings["bdr.raft_global_election_timeout"]
+         |default(6000) }}
   environment: "{{ target_environment|combine(_task_environment) }}"
