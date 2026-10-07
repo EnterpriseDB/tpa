@@ -476,6 +476,29 @@
     - inventory_hostname == first_bdr_primary
     - upgrade_selector|strict_selects('pgdcli') or upgrade_selector|strict_selects('all')
 
+  # Confirmed live (CI run 37293082726): Connection Manager's read-only
+  # candidate pool only gets recomputed when the write leader actually
+  # moves to a *different* node -- if Connection Manager loses and
+  # regains consensus but the write leader ends up back on the same
+  # node it started on (a real, observed outcome of the group swap
+  # above, not a corner case), the read-only pool is left on its stale,
+  # pre-swap value indefinitely: confirmed via its own log, no further
+  # internal retry or refresh of that specific pool ever happens on its
+  # own. A real Postgres restart forces Connection Manager to
+  # reinitialise from scratch rather than depend on that self-healing
+  # path -- the same lesson switch2cm.yml's own documented procedure
+  # (https://www.enterprisedb.com/docs/pgd/latest/upgrades/manual_overview/#pgd-5---moving-from-pgd-proxy-to-connection-manager)
+  # already encodes for the PGD5-proxy-to-CM migration: a final restart
+  # right before verifying Connection Manager's port, not a wait.
+  - name: Restart Postgres to let Connection Manager reinitialise cleanly
+    include_role:
+      name: postgres/restart
+    vars:
+      postgres_service_end_state: restarted
+    when:
+    - inventory_hostname == first_bdr_primary
+    - upgrade_selector|strict_selects('pgdcli') or upgrade_selector|strict_selects('all')
+
   - name: Refresh cluster facts before checking Connection Manager status
     include_role:
       name: postgres/facts
