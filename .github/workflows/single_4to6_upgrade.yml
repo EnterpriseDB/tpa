@@ -36,10 +36,7 @@ on:
         required: true
         type: choice
         options:
-        - tpa/debian:10
-        - tpa/debian:11
         - tpa/ubuntu:22.04
-        - tpa/redhat:7
         - tpa/redhat:8
       tpa_postgres_flavour:
         description: "Postgres flavour"

@@ -11,18 +11,34 @@
 # "pgextended" to "edbpge" itself during reconfigure, so "pgextended" is
 # what exercises that flavour here (same reasoning as upgrade_matrix.yml).
 #
-# all os                  5
+# OS list deliberately differs from upgrade_matrix.yml's (which still uses
+# debian:10/redhat:7 alongside debian:11): dropped debian:10 and redhat:7
+# entirely, since both are 'legacy' per docs/src/distributions.md.
+#
+# debian:11 is dropped entirely (TPA-1669), as a known limitation, not a
+# transient CI flake: its base Docker image build and the Debian apt-pool
+# issues that caused (bullseye-security having gone dark post-EOL, and ~28
+# packages already installed ahead of the live bullseye/bullseye-updates
+# pools as a result -- see
+# platforms/docker/images/common-systemd/systemctl-commands.sh) are fixed.
+# But past that, apt genuinely cannot resolve edb-python312-barman at all
+# for bullseye -- confirmed live: it downloads fine for ubuntu:22.04
+# (jammy) and resolves fine via dnf for redhat:8, but is simply absent
+# from EDB's apt repo index for bullseye. Since every layout in this
+# architecture includes a Barman node, this blocks the whole matrix for
+# debian:11, not just specific configs. TPA-1669 tracks the decision on
+# whether EDB publishes that package for bullseye or this stays permanent;
+# re-add debian:11 here once that's resolved.
+#
+# all os                  2
 # all postgres_flavour    3
 # postgres version        2 (13, 14)
 # all layout              4
 # proxy routing           2
-# total                   240
-full: # 200+ clusters do not use this option
+# total                   96
+full: # 100+ clusters do not use this option
   tpa_os_image: &full_tpa_os_image
     - "ubuntu:22.04"
-    - "debian:10"
-    - "debian:11"
-    - "redhat:7"
     - "redhat:8"
   tpa_postgres_flavour: &full_tpa_postgres_flavour
     - "postgresql"
@@ -43,19 +59,15 @@ full: # 200+ clusters do not use this option
     - "docker"
   tpa_architecture: &full_tpa_architecture
     - "BDR-Always-ON"
-  include:
-    - tpa_os_image: "redhat:7"
-      runner: "ubuntu-20.04"
 
-# latest os               3
+# latest os               2
 # all postgres_flavour    3
 # postgres 14             1
 # silver layout only      1
 # proxy routing           2
-# total                   18
+# total                   12
 latest-silver-14:
   tpa_os_image:
-    - "debian:11"
     - "redhat:8"
     - "ubuntu:22.04"
   tpa_postgres_flavour: *full_tpa_postgres_flavour
@@ -66,32 +78,14 @@ latest-silver-14:
   tpa_proxy_routing: *full_tpa_proxy_routing
   tpa_platform: *full_tpa_platform
   tpa_architecture: *full_tpa_architecture
-# debian 11               1
-# all postgres_flavour    3
-# postgres version 14     1
-# silver layout only      1
-# proxy routing           2
-# total                   6
-debian11-silver-14:
-  tpa_os_image:
-    - "debian:11"
-  tpa_postgres_flavour: *full_tpa_postgres_flavour
-  tpa_postgres_version:
-    - 14
-  tpa_layout:
-    - silver
-  tpa_proxy_routing: *full_tpa_proxy_routing
-  tpa_platform: *full_tpa_platform
-  tpa_architecture: *full_tpa_architecture
-# latest os               3
+# latest os               2
 # postgresql              1
 # postgres version 14     1
 # silver layout only      1
 # proxy routing           2
-# total                   6
+# total                   4
 latest-pg-14:
   tpa_os_image:
-    - "debian:11"
     - "redhat:8"
     - "ubuntu:22.04"
   tpa_postgres_flavour:
@@ -103,15 +97,14 @@ latest-pg-14:
   tpa_proxy_routing: *full_tpa_proxy_routing
   tpa_platform: *full_tpa_platform
   tpa_architecture: *full_tpa_architecture
-# latest os               3
+# latest os               2
 # pgextended->edbpge      1
 # postgres version 14     1
 # silver layout only      1
 # proxy routing           2
-# total                   6
+# total                   4
 latest-pge-14:
   tpa_os_image:
-    - "debian:11"
     - "redhat:8"
     - "ubuntu:22.04"
   tpa_postgres_flavour:
@@ -123,15 +116,14 @@ latest-pge-14:
   tpa_proxy_routing: *full_tpa_proxy_routing
   tpa_platform: *full_tpa_platform
   tpa_architecture: *full_tpa_architecture
-# latest os               3
+# latest os               2
 # epas                    1
 # postgres version 14     1
 # silver layout only      1
 # proxy routing           2
-# total                   6
+# total                   4
 latest-epas-14:
   tpa_os_image:
-    - "debian:11"
     - "redhat:8"
     - "ubuntu:22.04"
   tpa_postgres_flavour:
@@ -143,7 +135,7 @@ latest-epas-14:
   tpa_proxy_routing: *full_tpa_proxy_routing
   tpa_platform: *full_tpa_platform
   tpa_architecture: *full_tpa_architecture
-# debian 11               1
+# ubuntu                  1
 # postgresql              1
 # postgres version 14     1
 # all layout              4
@@ -158,10 +150,13 @@ latest-epas-14:
 # BDR4PGDX.apply(). This is the dimension that is genuinely new for the
 # 4to6 path (5to6 and BDR4->PGD5 don't need it), so it gets its own key
 # rather than being folded into the OS/flavour breadth keys below, which
-# fix layout to "silver" to keep their size down.
+# fix layout to "silver" to keep their size down. Pinned to ubuntu:22.04
+# (rather than debian:11, as originally) only because that's where the
+# layout dimension itself is exercised; see the top-of-file note on
+# TPA-1669 for why debian:11 isn't used anywhere in this file.
 all-layouts-14:
   tpa_os_image:
-    - "debian:11"
+    - "ubuntu:22.04"
   tpa_postgres_flavour:
     - "postgresql"
   tpa_postgres_version:
@@ -171,33 +166,16 @@ all-layouts-14:
     - local
   tpa_platform: *full_tpa_platform
   tpa_architecture: *full_tpa_architecture
-# all debian              2
-# all flavour             3
-# postgres version 14     1
-# silver layout only      1
-# proxy routing           2
-# total                   12
-debian-full-14:
-  tpa_os_image:
-    - "debian:11"
-    - "debian:10"
-  tpa_postgres_flavour: *full_tpa_postgres_flavour
-  tpa_postgres_version:
-    - 14
-  tpa_layout:
-    - silver
-  tpa_proxy_routing: *full_tpa_proxy_routing
-  tpa_platform: *full_tpa_platform
-  tpa_architecture: *full_tpa_architecture
-# all redhat              2
-# all flavour             3
-# postgres version 14     1
-# silver layout only      1
-# proxy routing           2
-# total                   12
+# redhat:7 dropped (legacy, python2-only); only one redhat version is
+# left, so this key is now equivalent to ubuntu-full-14's shape.
+# redhat 8                 1
+# all flavour              3
+# postgres version 14      1
+# silver layout only       1
+# proxy routing            2
+# total                    6
 redhat-full-14:
   tpa_os_image:
-    - "redhat:7"
     - "redhat:8"
   tpa_postgres_flavour: *full_tpa_postgres_flavour
   tpa_postgres_version:
@@ -207,9 +185,6 @@ redhat-full-14:
   tpa_proxy_routing: *full_tpa_proxy_routing
   tpa_platform: *full_tpa_platform
   tpa_architecture: *full_tpa_architecture
-  include:
-    - tpa_os_image: "redhat:7"
-      runner: "ubuntu-20.04"
 # all ubuntu              1
 # all flavour             3
 # postgres version 14     1

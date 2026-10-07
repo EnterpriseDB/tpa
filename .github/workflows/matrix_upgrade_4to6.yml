@@ -21,12 +21,10 @@ on:
         type: choice
         options:
           - latest-silver-14
-          - debian11-silver-14
           - latest-pg-14
           - latest-pge-14
           - latest-epas-14
           - all-layouts-14
-          - debian-full-14
           - redhat-full-14
           - ubuntu-full-14
       tpa_package_cache:

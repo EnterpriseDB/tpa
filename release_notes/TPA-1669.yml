@@ -1,0 +1,15 @@
+- summary: Barman's Python client package is not available for Debian 11 via apt
+  description: |
+    Since Barman 3.20, EDB's own repository ships Barman's Python client
+    library under the new package name `edb-python312-barman` instead of
+    `python3-barman` (see TPA-1654). That package is published for
+    Ubuntu 22.04 (jammy) and resolves correctly via dnf on the RedHat
+    family, but is not currently published for Debian 11 (bullseye) --
+    any install that needs Barman >= 3.20 on Debian 11 via EDB's apt
+    repository will fail with "Unable to locate package
+    edb-python312-barman". This is a known, current limitation of
+    Debian 11 support, not a TPA defect; a decision on whether EDB will
+    publish the package for bullseye is tracked under this ticket.
+  type: minor_change
+  jira_tickets:
+  - TPA-1669
