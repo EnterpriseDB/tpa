@@ -161,6 +161,81 @@
       inventory_hostname == first_bdr_primary
       and enable_proxy_monitoring
 
+# BDR4's CAMOv1 (synchronous-replication-based, bdr.camo_pairs) has no
+# BDR5/6 equivalent: bdr5/post-join.yml and bdr6/post-join.yml never call
+# bdr.remove_camo_pair(), only the commit-scope logic shared with BDR4 via
+# commit-scopes.yml. Left alone, a legacy CAMO pairing configured while
+# this cluster was still BDR-Always-ON would become a stale bdr.camo_pairs
+# catalog row once its nodes are upgraded to BDR6, where commit-scope CAMO
+# (already set up in bdr_commit_scopes/default_commit_scope by the
+# BDR4PGD5 reconfigure step that necessarily preceded this architecture)
+# takes over instead. Per
+# https://www.enterprisedb.com/docs/pgd/latest/upgrades/upgrading-pgd/pgd4-to-pgd6/#upgrading-camo-pairs,
+# deconfigure each pair before upgrading either of its two nodes. This
+# mirrors the "Remove unwanted CAMO pair" reconciliation logic already in
+# roles/postgres/bdr/tasks/bdr4/post-join.yml, just triggered
+# unconditionally here rather than only when config.yml's desired state
+# has changed. It runs once per pair (the alphabetically-first partner
+# executes the removal against its own connection, same as that existing
+# task), is a no-op if this cluster has no CAMO pairs, and is naturally
+# idempotent on a later --update-hosts batch since the pair is already
+# gone by then -- so this doesn't need g_update_hosts scoping, and can run
+# regardless of which nodes a partial batch selects.
+#
+# The docs also say to keep bdr.enable_camo off (or redirect clients away
+# from the pair) before deconfiguring, since attempting to use CAMO while
+# unpaired causes errors -- we can't safely automate a client redirect
+# from here, so we assert on the GUC instead and let the operator handle
+# traffic before re-running.
+- name: Deconfigure legacy CAMO pairs before upgrading their nodes
+  any_errors_fatal: true
+  max_fail_percentage: 0
+  become_user: root
+  become: yes
+  environment: "{{ target_environment }}"
+  hosts: role_bdr
+  tasks:
+  - name: Ensure CAMO is not in active use on a node about to be unpaired
+    assert:
+      that: >-
+        not (cluster_facts.pg_settings["bdr.enable_camo"]|default(false))
+      fail_msg: >-
+        bdr.enable_camo is still on for {{ inventory_hostname }}, which has
+        a CAMO partner that must be deconfigured before this upgrade can
+        proceed. Redirect clients away from this CAMO pair and turn off
+        bdr.enable_camo first, then re-run the upgrade.
+    when:
+      bdr_node_camo_partner is defined
+
+  - name: Fetch current CAMO partner, if any
+    postgresql_query:
+      conninfo: "{{ dsn|dbname(bdr_database) }}"
+      query: >
+        SELECT bdr.get_configured_camo_partner() as partner
+    register: _camo_query
+    become_user: "{{ postgres_user }}"
+    become: yes
+    when:
+      bdr_node_camo_partner is defined
+
+  - name: Remove legacy CAMO pair
+    postgresql_query:
+      conninfo: "{{ dsn|dbname(bdr_database) }}"
+      queries:
+        - text: >
+            SELECT bdr.remove_camo_pair(node_group := %s, left_node := %s, right_node := %s)
+          args:
+            - "{{ bdr_node_group }}"
+            - "{{ inventory_hostname }}"
+            - "{{ _camo_query.partner }}"
+    become_user: "{{ postgres_user }}"
+    become: yes
+    when:
+      - bdr_node_camo_partner is defined
+      - _camo_query.partner is defined
+      - _camo_query.partner != None
+      - inventory_hostname == [inventory_hostname, _camo_query.partner]|sort|first
+
 # Now that we're convinced the cluster is in a reasonable initial state,
 # we start the update process one by one on the instances.
 - name: Update postgres on instances in cluster {{ cluster_dir }}
@@ -278,6 +353,67 @@
   environment: "{{ target_environment }}"
   hosts: role_bdr
   tasks:
+  # Per https://www.enterprisedb.com/docs/pgd/latest/upgrades/upgrading-pgd/pgd4-to-pgd6/#moving-to-connection-manager,
+  # confirm the whole cluster has converged on the new Raft consensus
+  # protocol version before enabling routing -- not just that individual
+  # nodes report success (that's all the per-node "reach consensus"
+  # check in the update loop above confirms). bdr.group_raft_details
+  # already reports every node's protocol_version from a single query,
+  # so this can run once from first_bdr_primary rather than per node.
+  - name: Wait for the whole cluster to converge on the new Raft protocol version
+    postgresql_query:
+      conninfo: "{{ dsn|dbname(bdr_database) }}"
+      query: >
+        select count(distinct protocol_version) = 1 as converged
+        from bdr.group_raft_details;
+    register: bdr_protocol_converged
+    become_user: "{{ postgres_user }}"
+    become: yes
+    vars:
+      election_timeout: >-
+        {{ cluster_facts.pg_settings["bdr.raft_global_election_timeout"]
+           |default(6000) }}
+    until: bdr_protocol_converged.converged|default(false)
+    retries: "{{ (4*(election_timeout|int)/1000)|int }}"
+    delay: 1
+    ignore_errors: yes
+    when:
+    - inventory_hostname == first_bdr_primary
+    - upgrade_selector|strict_selects('pgdcli') or upgrade_selector|strict_selects('all')
+
+  # Mandatory per
+  # https://www.enterprisedb.com/docs/pgd/latest/upgrades/upgrading-pgd/pgd4-to-pgd6/#moving-to-connection-manager --
+  # re-encrypting each login role's password (even to the same hash)
+  # forces BDR to replicate the ALTER ROLE to every node before
+  # Connection Manager is enabled, so all nodes agree on credentials for
+  # CM's SCRAM-passthrough. Mirrors the same fix already applied to
+  # switch2cm.yml (TPA-1647).
+  - name: Re-encrypt passwords and confirm replication before enabling Connection Manager
+    postgresql_query:
+      conninfo: "{{ dsn|dbname(bdr_database) }}"
+      queries:
+        - text: |
+            DO $$
+            DECLARE
+              rec RECORD;
+              command TEXT;
+              password TEXT;
+            BEGIN
+              FOR rec IN SELECT rolname,rolpassword FROM pg_authid WHERE rolcanlogin = true AND (rolpassword like 'SCRAM-SHA%%' OR rolpassword like 'md5%%')
+              LOOP
+                password := rec.rolpassword;
+                command := 'ALTER ROLE ' || quote_ident(rec.rolname) || ' WITH ENCRYPTED PASSWORD ' || quote_literal(password);
+                EXECUTE command;
+              END LOOP;
+            END;
+            $$;
+            SELECT bdr.wait_slot_confirm_lsn(NULL, NULL);
+    become_user: "{{ postgres_user }}"
+    become: true
+    when:
+    - inventory_hostname == first_bdr_primary
+    - upgrade_selector|strict_selects('pgdcli') or upgrade_selector|strict_selects('all')
+
   - include_role:
       name: postgres/bdr
       tasks_from: update.yml
