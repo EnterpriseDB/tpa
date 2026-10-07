@@ -499,6 +499,24 @@
     - inventory_hostname == first_bdr_primary
     - upgrade_selector|strict_selects('pgdcli') or upgrade_selector|strict_selects('all')
 
+  # The restart above only targets first_bdr_primary, but it can
+  # transiently disrupt other nodes' replication/consensus connections
+  # too -- confirmed via a local Docker reproduction of a platinum-layout
+  # (3-location, 14-node) CI failure: the unguarded facts refresh below
+  # queried a different node (never itself restarted) at the exact
+  # moment it was mid-recovery, and crashed with "FATAL: the database
+  # system is in recovery mode" because nothing waited for every node to
+  # be available first. postgres/restart's own availability check
+  # already treats that exact message as recoverable and retries (see
+  # roles/postgres/service/templates/postgres-monitor.j2's
+  # `recoverable()`), so reusing it here -- with no
+  # postgres_service_end_state override, making it a safe no-op "ensure
+  # started" on every already-healthy node -- waits out the race instead
+  # of crashing into it.
+  - name: Wait for Postgres to be available on every node before refreshing facts
+    include_role:
+      name: postgres/restart
+
   - name: Refresh cluster facts before checking Connection Manager status
     include_role:
       name: postgres/facts
