@@ -168,6 +168,26 @@
         upgrade_from: '4'
     - include_role: name=postgres/user
     - include_role: name=postgres/config
+    # postgres/final (further below, "Run DDL on {{ inventory_hostname
+    # }}") already regenerates the systemd unit file via postgres/service
+    # before its own restart -- but it runs *after* "Wait for bdr nodes
+    # to reach consensus below", which itself needs Postgres already
+    # running, so that regeneration arrives too late to help the
+    # restart right here. Confirmed live (TPA-1671 follow-up, in the
+    # sibling PGD-X/upgrade_major_4to6.yml, but this file shares the
+    # identical sequencing and the same underlying package-swap code):
+    # for the pgextended->edbpge flavour switch, this restart otherwise
+    # still uses the on-disk unit file from the original BDR4 deploy,
+    # whose ExecStart points at the old core's (now correctly removed)
+    # binary path, and fails outright with "Failed to locate executable
+    # ...: No such file or directory" -- previously masked because that
+    # old binary was never actually removed, so a stale ExecStart path
+    # happened to still resolve, just to the wrong (soon-to-be-bdr.so
+    # -less) binary. Regenerating it here, before this restart, means
+    # every later recomputation (postgres/final's own postgres/service
+    # call) is just an idempotent no-op on top of an already-correct
+    # file.
+    - include_role: name=postgres/service
     - include_role: name=postgres/restart
       vars:
         postgres_service_end_state: started
