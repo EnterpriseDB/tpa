@@ -50,8 +50,12 @@
 # CM never creates a pgd-proxy database role, and the node-group/route_dsn
 # setup that CM does need is applied via per-node targeted calls rather
 # than replicated DDL, so the same gap shouldn't exist here. See TPA-1568
-# for the analysis; flagged for confirmation against a real cluster
-# during TPA-1596 testing, rather than assumed correct.
+# for the analysis. Not covered by a dedicated test, but exercised
+# incidentally many times during TPA-1596 testing: the gold/platinum CI
+# layouts (3-location, witness nodes included) completed this path
+# repeatedly without any CM/route_dsn setup failure attributable to a
+# witness node -- not a targeted confirmation, but nothing has
+# contradicted this analysis either.
 
 - name: Run BDR/PGD-specific health checks before upgrade
   any_errors_fatal: true
@@ -198,7 +202,7 @@
   - name: Ensure CAMO is not in active use on a node about to be unpaired
     assert:
       that: >-
-        not (cluster_facts.pg_settings["bdr.enable_camo"]|default(false))
+        not (cluster_facts.pg_settings["bdr.enable_camo"]|default(false)|bool)
       fail_msg: >-
         bdr.enable_camo is still on for {{ inventory_hostname }}, which has
         a CAMO partner that must be deconfigured before this upgrade can
@@ -489,7 +493,7 @@
     assert:
       that:
         ('bdr.enable_builtin_connection_manager' in cluster_facts["pg_settings"])
-        and cluster_facts["pg_settings"]["bdr.enable_builtin_connection_manager"]
+        and cluster_facts["pg_settings"]["bdr.enable_builtin_connection_manager"]|bool
       fail_msg: >-
         Connection Manager did not become active after upgrading this cluster
     when:
