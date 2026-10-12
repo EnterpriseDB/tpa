@@ -147,7 +147,12 @@ with the respective file names as values for the `vars:` under the pem server
 instance or `cluster_vars` in the cluster config file.
 
 TPA will handle copying these files over to the pem server instance and
-configure the webserver accordingly.
+configure the webserver accordingly. The files are copied on every
+`tpaexec deploy`, so to renew the certificate, replace the files under
+`ssl/pemserver` and deploy again; the web server is restarted when they
+change. The certificate file must contain the server certificate followed
+by any intermediate CA certificates, because the web server is not given
+a separate chain file.
 
 ```yaml
 - Name: my-pem-server

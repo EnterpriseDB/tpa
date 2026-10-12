@@ -3,6 +3,9 @@
 pem_host={{ pem_agent_final_cfg.pem_host }}
 pem_port={{ pem_agent_final_cfg.pem_port }}
 agent_id={{ pem_agent_final_cfg.agent_id }}
+{% if pem_agent_final_cfg.agent_user | default('') != '' %}
+agent_user={{ pem_agent_final_cfg.agent_user }}
+{% endif %}
 agent_ssl_key={{ pem_agent_final_cfg.agent_ssl_key }}
 agent_ssl_crt={{ pem_agent_final_cfg.agent_ssl_crt }}
 {% if pem_agent_final_cfg.ca_file | default('') != '' %}

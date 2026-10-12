@@ -52,11 +52,13 @@
 # Some pemworker --long-option flags are persisted to agent.cfg under a
 # different name than the dash-to-underscore transform of the flag itself
 # (e.g. --enable-heartbeat-connection is stored as heartbeat_connection,
-# not enable_heartbeat_connection). List any such exceptions here.
+# not enable_heartbeat_connection, and --pem-agent-user is stored as
+# agent_user). List any such exceptions here.
 - name: Parse other registration options flags into a dict
   vars:
     pem_opt_key_aliases:
       enable_heartbeat_connection: heartbeat_connection
+      pem_agent_user: agent_user
     raw_key: "{{ item | regex_replace('^--', '') | regex_replace(' .*', '') | replace('-', '_') }}"
   set_fact:
     pem_opts: >-

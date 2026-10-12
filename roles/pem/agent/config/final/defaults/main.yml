@@ -9,6 +9,10 @@ pem_agent_cfg_defined:
   pem_host: "{{ pem_opts.pem_host | default(pem_server) }}"
   pem_port: "{{ pem_opts.pem_port | default(hostvars[pem_server].postgres_port) }}"
   agent_id: "{{ pem_opts.agent_id | default(pem_agent_id) }}"
+  # Written by pemworker when --pem-agent-user is given at registration
+  # (a shared proxy role, see pem.create_proxy_agent_user). Keep whatever
+  # is already in agent.cfg unless the registration options override it.
+  agent_user: "{{ pem_opts.agent_user | default(existing_pem_agent_cfg_content.agent_user | default('')) }}"
   agent_ssl_key: "{{ pem_opts.agent_ssl_key | default(pem_agent_certificate_directory + '/agent' + pem_agent_id + '.key') }}"
   agent_ssl_crt: "{{ pem_opts.agent_ssl_crt | default(pem_agent_certificate_directory + '/agent' + pem_agent_id + '.crt') }}"
   log_level: "{{ pem_opts.log_level | default('warning') }}"

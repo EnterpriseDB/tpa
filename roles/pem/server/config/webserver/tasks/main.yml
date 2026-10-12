@@ -48,6 +48,10 @@
     group: root
     mode: "0644"
 
+# The user-provided certificate and key are copied on every deploy so
+# that a renewed certificate placed in <cluster_dir>/ssl/pemserver/ is
+# picked up without manual intervention. The web server reads both files
+# as root before dropping privileges, so the key can stay mode 0600.
 - name: Copy over user-provided pem server SSL certificate
   copy:
     src: "{{ cluster_dir }}/ssl/pemserver/{{ pem_server_ssl_certificate }}"
@@ -55,9 +59,9 @@
     owner: root
     group: root
     mode: "0644"
-    force: false
   when: >
     pem_server_ssl_certificate is defined
+  notify: Restart apache for pem
 
 - name: Copy over user-provided pem server SSL key
   copy:
@@ -65,10 +69,10 @@
     dest: "{{ pem_base_dir }}/resources/{{ pem_server_ssl_key }}"
     owner: root
     group: root
-    mode: "0644"
-    force: false
+    mode: "0600"
   when: >
     pem_server_ssl_key is defined
+  notify: Restart apache for pem
 
 - name: Check if web-server certificate already exists
   stat:
