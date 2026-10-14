@@ -107,8 +107,14 @@ jobs:
         POSTGRES_VERSION=${{ matrix.tpa_postgres_version && matrix.tpa_postgres_version || github.event.inputs.tpa_postgres_version }}
 
         USE_DOWNLOADER="true"
+        BDR_BASE_VERSION="${{ github.event.inputs.bdr_base_version }}"
         if [[ "$OS_IMAGE" == sles* ]]; then
               USE_DOWNLOADER="false"
+              # zypper only matches a pinned version that includes the RPM
+              # epoch ('4:' for the edb-pgd6-expanded packages)
+              if [[ "$BDR_BASE_VERSION" != [0-9]*:* ]]; then
+                    BDR_BASE_VERSION="4:$BDR_BASE_VERSION"
+              fi
         fi
 
         echo ARCHITECTURE=$ARCHITECTURE >> $GITHUB_ENV
@@ -116,6 +122,7 @@ jobs:
         echo POSTGRES_FLAVOUR=$POSTGRES_FLAVOUR >> $GITHUB_ENV
         echo POSTGRES_VERSION=$POSTGRES_VERSION >> $GITHUB_ENV
         echo USE_DOWNLOADER=$USE_DOWNLOADER >> $GITHUB_ENV
+        echo "BDR_BASE_VERSION=$BDR_BASE_VERSION" >> $GITHUB_ENV
       shell: bash
 
     - uses: ./.github/actions/general-upgrade-test
@@ -127,5 +134,5 @@ jobs:
         tpa_postgres_flavour: ${{ env.POSTGRES_FLAVOUR }}
         tpa_postgres_version: ${{ env.POSTGRES_VERSION }}
         upgrade_component_name: "bdr"
-        upgrade_component_base_version: ${{ github.event.inputs.bdr_base_version }}
+        upgrade_component_base_version: ${{ env.BDR_BASE_VERSION }}
         cluster: ${{ inputs.cluster }}
