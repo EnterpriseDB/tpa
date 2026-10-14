@@ -35,6 +35,10 @@ Set `bdr_version` to determine which major version of PGD to install
 (i.e., 3, 4, 5, 6). Set `bdr_package_version` to determine which exact
 package to install (e.g., '5.0*' to install the latest 5.0.x).
 
+On SLES, the value must include the package epoch, which is currently 4 for
+PGD packages (e.g., '4:*6.1.1*'). See
+[tpaexec-configure](tpaexec-configure.md#package-version-pins-on-sles).
+
 ## Overview of cluster setup
 
 After installing the required packages, configuring Postgres to load

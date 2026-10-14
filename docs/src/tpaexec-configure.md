@@ -357,6 +357,23 @@ in the configured repository, e.g. 3.7.
 We are aware of this limitation as an ansible dnf module bug and hope
 to address this in a future release of TPA.
 
+### Package version pins on SLES
+
+On SLES, zypper filters packages by version only if the value includes
+the package epoch. This applies to every `*_package_version` setting.
+A value without the epoch fails with
+`No provider of '+<package>=<version>' found`, even when the package is
+published.
+
+At the time of writing, the PGD (`edb-pgd6-expanded-*`) packages on SLES
+have epoch `4`. For example, `bdr_package_version: '*6.1.1*'` does not
+match, but `bdr_package_version: '4:*6.1.1*'` does.
+
+To find the epoch of a package, run
+`zypper search -s --match-exact <package>` on a node. The epoch is the
+number before the colon in the version column. A package without a
+colon has epoch `0`, and its version needs no prefix.
+
 ### Building and installing from source
 
 If you specify `--install-from-source postgres`, Postgres will be
