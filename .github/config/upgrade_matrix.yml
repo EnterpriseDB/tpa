@@ -11,7 +11,6 @@
 full: # 500+ clusters do not use this option
   tpa_os_image: &full_tpa_os_image
     - "ubuntu:22.04"
-    - "debian:10"
     - "debian:11"
     - "redhat:7"
     - "redhat:8"
@@ -182,16 +181,15 @@ latest-pge-14:
   tpa_proxy_routing: *full_tpa_proxy_routing
   tpa_platform: *full_tpa_platform
   tpa_architecture: *full_tpa_architecture
-# all debian              2
+# all debian              1
 # all layout              4
 # all flavour             3
 # postgres version 14     1
 # proxy routing           2
-# total                   48
+# total                   24
 debian-full-14:
   tpa_os_image:
     - "debian:11"
-    - "debian:10"
   tpa_postgres_flavour: *full_tpa_postgres_flavour
   tpa_postgres_version:
     - 14

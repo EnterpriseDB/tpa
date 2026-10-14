@@ -12,8 +12,8 @@
 # what exercises that flavour here (same reasoning as upgrade_matrix.yml).
 #
 # OS list deliberately differs from upgrade_matrix.yml's (which still uses
-# debian:10/redhat:7 alongside debian:11): dropped debian:10 and redhat:7
-# entirely, since both are 'legacy' per docs/src/distributions.md.
+# redhat:7 alongside debian:11): dropped debian:10 and redhat:7 entirely,
+# since both are 'legacy' per docs/src/distributions.md.
 #
 # debian:11 is dropped entirely (TPA-1669), as a known limitation, not a
 # transient CI flake: its base Docker image build and the Debian apt-pool

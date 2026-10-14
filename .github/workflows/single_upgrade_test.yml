@@ -35,7 +35,6 @@ on:
         required: true
         type: choice
         options:
-        - tpa/debian:10
         - tpa/debian:11
         - tpa/ubuntu:24.04
         - tpa/redhat:8

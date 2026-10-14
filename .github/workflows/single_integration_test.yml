@@ -42,7 +42,6 @@ on:
         options:
         - tpa/ubuntu:22.04
         - tpa/ubuntu:24.04
-        - tpa/debian:10
         - tpa/debian:11
         - tpa/debian:12
         - tpa/debian:13
