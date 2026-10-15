@@ -328,24 +328,20 @@ or shared PEM clusters](tpaexec-upgrade.md#shared-barman-or-shared-pem-clusters)
   `--components` aborts the upgrade with a message to that effect, and
   `--components=all` skips the PEM server with a warning.
 
-- PEM agents must not be newer than their PEM server. When a cluster
-  that uses a shared PEM server upgrades its `pem-agent` component, TPA
-  first compares the agent version it would install with the version
-  installed on the shared server and, if the agents would overtake the
-  server, aborts before changing anything. The message offers two ways
-  forward: upgrade the shared PEM server first and re-run, or re-run
-  with `--excluded-tasks=pem-agent-version-check` to skip the PEM agent
-  upgrade and continue with the other components. Pinning
-  `pem_agent_package_version` to a version no newer than the server
-  also satisfies the check.
+- Upgrade the PEM agents before the PEM server. EDB's [PEM upgrade
+  instructions](https://www.enterprisedb.com/docs/pem/latest/upgrading/upgrading_pem_installation/upgrading_pem_installation_linux_rpm/)
+  are to upgrade the agent package on every monitored node first, then
+  the PEM server package, which also upgrades the agent on the server
+  host. With a shared PEM server that means:
+
+    1. Run `tpaexec upgrade --components=pem-agent` in each cluster
+       that uses the shared PEM server. TPA cannot do this across
+       clusters for you.
+    2. Run `tpaexec upgrade --components=pem-server` (or
+       `--components=all`) in the cluster that deployed the PEM server.
 
 - As for `tpaexec deploy`, export `EDB_PEM_CREDENTIALS_FILE` before
   running `tpaexec upgrade` on a cluster that uses a shared PEM server.
-
-- After upgrading a shared PEM server, upgrade the PEM agents in every
-  cluster that uses it by running `tpaexec upgrade
-  --components=pem-agent` in each of those clusters. TPA cannot do this
-  across clusters for you.
 
 ## Connecting to the PEM UI
 

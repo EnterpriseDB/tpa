@@ -391,16 +391,14 @@ it. The upgrade otherwise proceeds normally for the rest of the cluster:
   the servers that back up this cluster, and the pg-backup-api health
   check is not run against a shared Barman server.
 
-- PEM agents must not be newer than the PEM server they report to.
-  Before anything is changed, the upgrade compares the PEM agent
-  version it would install with the version installed on the shared
-  PEM server, and aborts if the agents would overtake the server. The
-  message gives both options: upgrade the shared PEM server first
-  (from the cluster that deployed it), or re-run with
-  `--excluded-tasks=pem-agent-version-check` to skip the PEM agent
-  upgrade on this cluster and continue with the other components. In
-  the latter case, run `tpaexec upgrade --components=pem-agent` again
-  once the shared server has been upgraded.
+- PEM is upgraded agents first, then server, following EDB's [PEM
+  upgrade instructions](https://www.enterprisedb.com/docs/pem/latest/upgrading/upgrading_pem_installation/upgrading_pem_installation_linux_rpm/).
+  Within one cluster `tpaexec upgrade` already runs the `pem-agent`
+  upgrade before the `pem-server` upgrade. When several clusters share
+  a PEM server, run `tpaexec upgrade --components=pem-agent` in each
+  cluster that uses it first, then upgrade the PEM server from the
+  cluster that deployed it (see [Upgrading clusters that use a shared
+  PEM server](pem.md#upgrading-clusters-that-use-a-shared-pem-server)).
 
 - As for `tpaexec deploy`, `EDB_PEM_CREDENTIALS_FILE` must be exported
   when running `tpaexec upgrade` on a cluster that uses a shared PEM

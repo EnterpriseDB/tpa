@@ -16,8 +16,7 @@
 - import_playbook: "{{ tpa_dir }}/architectures/lib/dynamic_groups.yml"
   tags: always
 
-# Refuses to upgrade a shared PEM server from this cluster, and checks that
-# the PEM agents would not be upgraded past a shared PEM server.
+# Refuses to upgrade a shared PEM server from this cluster.
 - name: Import upgrade precondition checks
   import_playbook: "{{ tpa_dir }}/architectures/common/playbooks/upgrade_preconditions.yml"
 
@@ -43,13 +42,9 @@
       when: 
       - pem_agent_package_version is defined
       - "not 'libcurl-minimal' in ansible_facts.packages"
-      - not pem_agent_upgrade_blocked | default(false)
     
     - set_fact:
-        can_upgrade_pem_agent: "{{
-          pem_agent_package_update | default(true)
-          and not pem_agent_upgrade_blocked | default(false)
-        }}"
+        can_upgrade_pem_agent: "{{ pem_agent_package_update | default(true) }}"
 
 - name: Check if edb-pem version can be upgraded on PEM servers
   any_errors_fatal: true

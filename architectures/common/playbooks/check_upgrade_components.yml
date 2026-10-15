@@ -103,16 +103,9 @@
       when: 
       - pem_agent_package_version is defined
       - "not 'libcurl-minimal' in ansible_facts.packages"
-      - not pem_agent_upgrade_blocked | default(false)
     
-    # pem_agent_upgrade_blocked is set by upgrade_preconditions.yml when the
-    # agent would be upgraded past a shared PEM server that this cluster
-    # cannot upgrade (and the pem-agent-version-check task was excluded).
     - set_fact:
-        can_upgrade_pem_agent: "{{
-          pem_agent_package_update | default(true)
-          and not pem_agent_upgrade_blocked | default(false)
-        }}"
+        can_upgrade_pem_agent: "{{ pem_agent_package_update | default(true) }}"
 
 - name: Check if edb-pem version can be upgraded on PEM servers
   any_errors_fatal: true

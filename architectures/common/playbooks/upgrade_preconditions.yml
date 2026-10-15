@@ -17,13 +17,11 @@
 #   `--components=all`, those components are skipped with a warning and
 #   the rest of the upgrade proceeds.
 #
-# * PEM agents must not be newer than the PEM server they report to. When
-#   the server is shared, this cluster cannot upgrade it, so a pem-agent
-#   upgrade that would overtake the shared server is refused up front.
-#   Excluding the `pem-agent-version-check` task (`--excluded-tasks`)
-#   skips the agent upgrade instead and lets the rest of the upgrade
-#   proceed, for when the shared server cannot be upgraded within the
-#   same maintenance window.
+# * The pem-agent component is upgraded as usual. EDB's documented PEM
+#   upgrade order is agents first (on every monitored node), then the
+#   server package, so a cluster upgrading its agents ahead of a shared
+#   PEM server is the expected sequence, and nothing is read from or
+#   compared against the shared server.
 
 - name: Run precondition checks for before upgrade
   any_errors_fatal: true
@@ -86,81 +84,3 @@
     when:
     - shared_instances|default([]) is not empty
     - _upgrade_all
-
-# PEM requires agents to be at the same version as the server or older.
-# When the server is managed by this cluster, the server upgrade runs in
-# the same `tpaexec upgrade` as the agents, so nothing else is needed.
-# When the server is shared, we read its installed version (read-only)
-# and compare it with the version the agents would be upgraded to.
-
-- name: Discover the installed PEM version on a shared PEM server
-  any_errors_fatal: true
-  max_fail_percentage: 0
-  become_user: root
-  become: yes
-  environment: "{{ target_environment }}"
-  hosts: role_pem-server
-  tasks:
-  - include_role:
-      name: pem/server/facts
-      tasks_from: pem-version.yml
-    when:
-    - inventory_hostname in shared_instances|default([])
-    - upgrade_selector|strict_selects('pem-agent') or upgrade_selector|strict_selects('all')
-
-- name: Ensure PEM agents would not be upgraded past a shared PEM server
-  any_errors_fatal: true
-  max_fail_percentage: 0
-  become_user: root
-  become: yes
-  environment: "{{ target_environment }}"
-  hosts: role_pem-agent:&g_update_hosts
-  tasks:
-  - when:
-    - upgrade_selector|strict_selects('pem-agent') or upgrade_selector|strict_selects('all')
-    - pem_server is defined
-    - pem_server in shared_instances|default([])
-    block:
-    - name: Determine the PEM agent version this upgrade would install
-      include_role:
-        name: pem/agent/pkg
-        tasks_from: candidate-version.yml
-
-    - name: Compare the target PEM agent version with the shared PEM server
-      set_fact:
-        _pem_server_version: "{{ hostvars[pem_server].pem_version }}"
-        _pem_agent_overtakes_server: >-
-          {{ pem_agent_candidate_version is version(hostvars[pem_server].pem_version, '>') }}
-
-    - name: Ensure the PEM agent upgrade does not overtake the shared PEM server
-      fail:
-        msg: >-
-          The PEM agent on {{ inventory_hostname }} would be upgraded to
-          {{ pem_agent_candidate_version }}, but the shared PEM server
-          {{ pem_server }} is at {{ _pem_server_version }}, and PEM agents must
-          not be newer than their server. Nothing has been changed. Either
-          upgrade the PEM server first, from the cluster that deployed it, and
-          re-run this upgrade; or re-run this upgrade with
-          `--excluded-tasks=pem-agent-version-check` to skip the PEM agent
-          upgrade on this cluster and continue with the other components
-          (the agents can be upgraded later, once the server has been).
-      when:
-      - _pem_agent_overtakes_server|bool
-      - task_selector|permits('pem-agent-version-check')
-
-    - name: Skip the PEM agent upgrade where it would overtake the shared PEM server
-      debug:
-        msg: >-
-          pem-agent-version-check is excluded: the PEM agent on
-          {{ inventory_hostname }} will NOT be upgraded, because
-          {{ pem_agent_candidate_version }} is newer than the shared PEM server
-          {{ pem_server }} ({{ _pem_server_version }}). Upgrade the PEM server
-          from the cluster that deployed it, then re-run
-          `tpaexec upgrade --components=pem-agent` here.
-      when:
-      - _pem_agent_overtakes_server|bool
-      - not task_selector|permits('pem-agent-version-check')
-
-    - name: Record whether the PEM agent upgrade is blocked by the shared PEM server
-      set_fact:
-        pem_agent_upgrade_blocked: "{{ _pem_agent_overtakes_server|bool }}"

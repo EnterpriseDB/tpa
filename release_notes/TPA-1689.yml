@@ -17,12 +17,10 @@
       paused during the upgrade, and the Barman health checks cover only
       the servers that back up this cluster, so other clusters using the
       same Barman server are not affected.
-    - PEM agents must not be newer than their PEM server. When the server
-      is shared, the upgrade checks up front that the agents would not
-      overtake it and aborts otherwise. The message explains the two ways
-      forward: upgrade the shared PEM server first, or re-run with
-      `--excluded-tasks=pem-agent-version-check` to skip the PEM agent
-      upgrade and continue with the other components.
+    - PEM is upgraded agents first, then server, as EDB's PEM upgrade
+      instructions require: upgrade the `pem-agent` component in each
+      cluster that uses the shared PEM server, then upgrade the PEM
+      server from the cluster that deployed it.
   type: notable_change
   jira_tickets:
   - TPA-1689
