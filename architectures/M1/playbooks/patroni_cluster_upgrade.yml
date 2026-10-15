@@ -268,13 +268,15 @@
     - fo_manager == "patroni"
     - can_upgrade_etcd
     
+# A PEM server runs Postgres too, but Patroni is never deployed on it, and
+# can_upgrade_patroni is only set on the hosts selected above.
 - name: Upgrade Patroni
   any_errors_fatal: true
   max_fail_percentage: 0
   become_user: root
   become: yes
   environment: "{{ target_environment }}"
-  hosts: role_postgres:&g_update_hosts
+  hosts: role_postgres:&g_update_hosts:!role_pem-server
   serial: 1
   tasks:
   - block:
