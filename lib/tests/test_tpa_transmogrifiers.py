@@ -66,6 +66,12 @@ class TestTransmogrifiers:
                 [Common, BdrPackageVersion],
             ),
             (
+                # A bare flag (no value) still selects the transmogrifier.
+                ["--bdr-package-version"],
+                None,
+                [Common, BdrPackageVersion],
+            ),
+            (
                 [
                     "--architecture",
                     "PGD-Always-ON",
@@ -1661,6 +1667,24 @@ class TestBdrPackageVersion:
         basic_pgd_cluster.vars["bdr_package_version"] = "4:4.4.1*"
         x.apply(basic_pgd_cluster)
         assert "bdr_package_version" not in basic_pgd_cluster.vars
+
+    def test_bare_flag_drops_pin_and_adds_read_listen_port(self, basic_pgd_cluster):
+        """A bare --bdr-package-version (parsed from the command line, as
+        `reconfigure` does for a minor upgrade) drops a pin below 5.5 and
+        adds the read_listen_port that the unpinned (latest) version needs."""
+        (x,) = [
+            t
+            for t in transmogrifiers_from_args(["--bdr-package-version"])
+            if isinstance(t, BdrPackageVersion)
+        ]
+        basic_pgd_cluster.vars["bdr_package_version"] = "*5.3*"
+        basic_pgd_cluster.vars["default_pgd_proxy_options"] = {"listen_port": 6432}
+        x.apply(basic_pgd_cluster)
+        assert "bdr_package_version" not in basic_pgd_cluster.vars
+        assert (
+            basic_pgd_cluster.vars["default_pgd_proxy_options"]["read_listen_port"]
+            == DEFAULT_READ_LISTEN_PORT
+        )
 
     def test_apply_overwrites_stale_bdr_package_version_when_arg_given(
         self, basic_pgd_cluster

@@ -77,9 +77,12 @@ class BdrPackageVersion(Transmogrifier):
             **opt(
                 "--bdr-package-version",
                 dest="bdr_package_version",
+                nargs="?",
                 default=None,
                 help="record bdr_package_version in config.yml and apply any "
-                "configuration options that the chosen version requires",
+                "configuration options that the chosen version requires; "
+                "without a value, remove any existing pin so the next "
+                "upgrade installs the latest version",
             ),
         }
 

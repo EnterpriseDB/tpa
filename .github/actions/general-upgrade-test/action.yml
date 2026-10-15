@@ -95,7 +95,14 @@ runs:
     - name: Edit config.yml
       working-directory: ${{ inputs.source_directory }}
       run: |
-        sed -i '/${{ inputs.upgrade_component_name }}_package_version/d' $CLUSTER/config.yml
+        # Drop the base-version pin so the upgrade installs the latest
+        # version. For bdr, reconfigure also adds any option the latest
+        # version requires (e.g. read_listen_port for PGD 5.5+).
+        if [[ "${{ inputs.upgrade_component_name }}" == "bdr" ]]; then
+          ./bin/tpaexec reconfigure "$CLUSTER" --bdr-package-version
+        else
+          sed -i '/${{ inputs.upgrade_component_name }}_package_version/d' $CLUSTER/config.yml
+        fi
       shell: bash
 
     - name: Provision the cluster with revised config.yml

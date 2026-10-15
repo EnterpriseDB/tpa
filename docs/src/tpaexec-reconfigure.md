@@ -38,7 +38,13 @@ The following arguments enable the cluster's architecture to be changed:
     upgrade`. If omitted, any existing `bdr_package_version` pin from a
     previous major-version line is removed, so the upgrade installs
     the latest available version instead of silently doing nothing
-    because the old pin is already satisfied.
+    because the old pin is already satisfied. The option can also be
+    given without a value (`--bdr-package-version` on its own) to remove
+    the pin without changing the architecture, for example before a
+    minor upgrade to the latest version. On a PGD-Always-ON cluster that
+    uses pgd-proxy, this also adds `read_listen_port` to
+    `default_pgd_proxy_options` if it is missing, because PGD 5.5 and
+    later require it.
 
 `--architecture PGD-X` accepts two starting points: a cluster already
 reconfigured to `PGD-Always-ON` with Connection Manager enabled (via

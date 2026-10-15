@@ -1,0 +1,12 @@
+- summary: Allow reconfigure to remove a BDR package pin without a version
+  description: |
+    `tpaexec reconfigure --bdr-package-version` can now be given without a
+    value. This removes the `bdr_package_version` pin from config.yml so the
+    next `tpaexec upgrade` installs the latest version, without changing the
+    architecture. On a PGD-Always-ON cluster that uses pgd-proxy, it also adds
+    the `read_listen_port` option that PGD 5.5 and later require, so a cluster
+    pinned to an older version (for example 5.3) no longer fails the
+    `read_listen_port` check when it is upgraded to the latest version.
+  type: minor_change
+  jira_tickets:
+  - TPA-1675
