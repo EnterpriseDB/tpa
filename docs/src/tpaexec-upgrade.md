@@ -9,12 +9,6 @@ your TPA cluster (`tpaexec deploy` will not perform upgrades).
 
 (This command replaces the earlier `tpaexec update-postgres` command.)
 
-!!! Note
-TPA does not yet support using the `tpaexec upgrade` command for clusters
-that have shared Barman and/or shared PEM configurations, and will add
-this functionality in a future release.
-!!!
-
 ## Introduction
 
 If you make any changes to config.yml, the way to apply those changes is
@@ -374,13 +368,43 @@ version selection](#package-version-selection) for details.
 
 ### Shared Barman or shared PEM clusters
 
-TPA does not currently support running `tpaexec upgrade` against
-clusters with shared Barman or shared PEM configurations. The
-restriction is enforced by the upgrade's preconditions, which abort
-early. Until support is added, upgrades for these cluster shapes
-need to be performed manually outside TPA — see [After a manual
-major-version Postgres upgrade](reconciling-local-changes.md#after-a-manual-major-version-postgres-upgrade)
-for how to reconcile the cluster afterwards.
+A [shared Barman server](barman.md#shared-barman-server) or [shared PEM
+server](pem.md#shared-pem-server) (`barman_shared: true` or
+`pem_shared: true`) is deployed and managed by a different cluster, and
+`tpaexec upgrade` never installs packages or rewrites configuration on
+it. The upgrade otherwise proceeds normally for the rest of the cluster:
+
+- Postgres and every other component on this cluster's own instances
+  are upgraded as usual.
+
+- The `barman`, `pg-backup-api` and `pem-server` components are not
+  upgraded on a shared instance. Naming one of them explicitly in
+  `--components` aborts the upgrade before anything is changed, with a
+  message telling you to run that upgrade from the cluster that
+  deployed the shared server. With `--components=all` they are skipped
+  with a warning and the rest of the upgrade runs.
+
+- On a shared Barman server, only this cluster's scheduled backups are
+  paused for the duration of the upgrade; the WAL receivers and
+  scheduled backups of other clusters using the same server are left
+  running. The pre- and post-upgrade Barman health checks cover only
+  the servers that back up this cluster, and the pg-backup-api health
+  check is not run against a shared Barman server.
+
+- PEM agents must not be newer than the PEM server they report to.
+  Before anything is changed, the upgrade compares the PEM agent
+  version it would install with the version installed on the shared
+  PEM server, and aborts if the agents would overtake the server. The
+  message gives both options: upgrade the shared PEM server first
+  (from the cluster that deployed it), or re-run with
+  `--excluded-tasks=pem-agent-version-check` to skip the PEM agent
+  upgrade on this cluster and continue with the other components. In
+  the latter case, run `tpaexec upgrade --components=pem-agent` again
+  once the shared server has been upgraded.
+
+- As for `tpaexec deploy`, `EDB_PEM_CREDENTIALS_FILE` must be exported
+  when running `tpaexec upgrade` on a cluster that uses a shared PEM
+  server (see [Shared PEM server](pem.md#shared-pem-server)).
 
 ## Component selection
 
@@ -838,7 +862,8 @@ When upgrading an existing PGD-Always-ON (PGD5) cluster to the latest available
 software versions, the upgrade process does the following:
 
 1. Checks that all preconditions for upgrading the cluster are
-   met, including that it is not a shared PEM or shared Barman cluster.
+   met, including the [rules for shared PEM or shared Barman
+   servers](#shared-barman-or-shared-pem-clusters).
 2. Runs pre-upgrade health checks for all components, as applicable to the cluster,
    including that no Barman backup is underway (this stops the WAL-receiver)
 3. For each instance in the cluster, checks that it has the correct
@@ -875,7 +900,8 @@ For BDR-Always-ON clusters, the upgrade process goes through the cluster instanc
 one by one and does the following:
 
 1. Checks that all preconditions for upgrading the cluster are
-   met, including that it is not a shared PEM or shared Barman cluster.
+   met, including the [rules for shared PEM or shared Barman
+   servers](#shared-barman-or-shared-pem-clusters).
 2. Runs pre-upgrade health checks for all components, as applicable to the cluster,
    including that no Barman backup is underway (this stops the WAL-receiver)
 3. For each instance in the cluster, checks that it has the correct
@@ -905,7 +931,8 @@ from the primary to one of the upgraded replicas, update the primary, and
 switchover back to the initial primary node.
 
 1. Checks that all preconditions for upgrading the cluster are
-   met, including that it is not a shared PEM or shared Barman cluster.
+   met, including the [rules for shared PEM or shared Barman
+   servers](#shared-barman-or-shared-pem-clusters).
 2. Runs pre-upgrade health checks for all components, as applicable to the cluster,
    including that no Barman backup is underway (this stops the WAL-receiver)
 3. For each instance in the cluster, checks that it has the correct

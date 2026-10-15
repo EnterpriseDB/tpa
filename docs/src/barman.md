@@ -331,6 +331,25 @@ because the Barman node will already have been deprovisioned by the
 first cluster and it won't exist anymore.
 !!!
 
+### Upgrading clusters that use a shared Barman server
+
+`tpaexec upgrade` never changes a shared Barman server (see [Shared
+Barman or shared PEM clusters](tpaexec-upgrade.md#shared-barman-or-shared-pem-clusters)):
+
+- Run `tpaexec upgrade --components=barman` (and `pg-backup-api`, if
+  enabled) from the cluster that deployed the Barman server (where the
+  instance is not declared `barman_shared`). From any other cluster,
+  naming `barman` or `pg-backup-api` in `--components` aborts the
+  upgrade with a message to that effect, and `--components=all` skips
+  them with a warning.
+
+- While a cluster that uses a shared Barman server is being upgraded,
+  only that cluster's scheduled backups are paused on the Barman
+  server; the WAL receivers and scheduled backups of the other clusters
+  are left running, the Barman health checks cover only the servers
+  that back up the cluster being upgraded, and the pg-backup-api health
+  check is not run against the shared Barman server.
+
 ## Minor update using `tpaexec upgrade`
 
 When trying to upgrade to a specific package version, ensure the

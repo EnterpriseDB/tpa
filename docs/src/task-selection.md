@@ -400,6 +400,21 @@ The following selectors run only when opted in to via `opt_in_tasks`:
     selector by default; on other platforms it is opt-in. See
     [Setting sysctl values](sysctl_values.md).
 
+## Supported selectors for `tpaexec upgrade`
+
+The deploy selectors above also apply to the parts of `tpaexec upgrade`
+that reuse deploy tasks (such as `pkg` or `service`). In addition, the
+following selector is supported only for exclusion during
+`tpaexec upgrade`:
+
+- pem-agent-version-check
+
+    The check that the `pem-agent` component would not be upgraded to a
+    version newer than a [shared PEM server](pem.md#shared-pem-server).
+    Exclude this selector to skip the PEM agent upgrade on the affected
+    instances and let the rest of the upgrade proceed, when the shared
+    PEM server cannot be upgraded first.
+
 ## Supported selectors for `tpaexec test`
 
 The following selectors apply only for execution of `tpaexec test`:

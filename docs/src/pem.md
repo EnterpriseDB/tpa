@@ -317,6 +317,36 @@ valid for `platform: aws` you must move that setting out of
 `instance_defaults` and into only the instances which use the AWS platform.
 !!!
 
+### Upgrading clusters that use a shared PEM server
+
+`tpaexec upgrade` never changes a shared PEM server (see [Shared Barman
+or shared PEM clusters](tpaexec-upgrade.md#shared-barman-or-shared-pem-clusters)):
+
+- Run `tpaexec upgrade --components=pem-server` from the cluster that
+  deployed the PEM server (where the instance is not declared
+  `pem_shared`). From any other cluster, naming `pem-server` in
+  `--components` aborts the upgrade with a message to that effect, and
+  `--components=all` skips the PEM server with a warning.
+
+- PEM agents must not be newer than their PEM server. When a cluster
+  that uses a shared PEM server upgrades its `pem-agent` component, TPA
+  first compares the agent version it would install with the version
+  installed on the shared server and, if the agents would overtake the
+  server, aborts before changing anything. The message offers two ways
+  forward: upgrade the shared PEM server first and re-run, or re-run
+  with `--excluded-tasks=pem-agent-version-check` to skip the PEM agent
+  upgrade and continue with the other components. Pinning
+  `pem_agent_package_version` to a version no newer than the server
+  also satisfies the check.
+
+- As for `tpaexec deploy`, export `EDB_PEM_CREDENTIALS_FILE` before
+  running `tpaexec upgrade` on a cluster that uses a shared PEM server.
+
+- After upgrading a shared PEM server, upgrade the PEM agents in every
+  cluster that uses it by running `tpaexec upgrade
+  --components=pem-agent` in each of those clusters. TPA cannot do this
+  across clusters for you.
+
 ## Connecting to the PEM UI
 
 PEM UI runs on https interface so you can connect with a running
