@@ -1,0 +1,20 @@
+---
+
+# © Copyright EnterpriseDB UK Limited 2015-2026 - All rights reserved.
+
+# On a Barman server that we manage, the upgrade stops the WAL receiver
+# and removes /etc/tpa/barman-home-ok, which stops `barman cron` and
+# every scheduled `barman backup` on the host until the upgrade is done.
+#
+# On a shared Barman server (`barman_shared: true`) that would also stop
+# backups and WAL archiving for every other cluster using the host, so
+# instead we comment out only the scheduled-backup cron entries that
+# belong to this cluster's servers (as written by barman/tasks/client.yml)
+# and leave the WAL receivers and `barman cron` alone. resume-backups.yml
+# reverses this.
+
+- name: Pause scheduled backups of {{ target_backup_name }} during the upgrade
+  replace:
+    path: "/etc/cron.d/{{ target_backup_name|regex_replace('\\..*', '') }}"
+    regexp: '^([^#\n]*barman backup {{ target_backup_name|regex_escape }}\s*)$'
+    replace: '#{{ barman_upgrade_pause_marker }} \1'

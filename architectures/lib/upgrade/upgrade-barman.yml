@@ -16,6 +16,10 @@
 - import_playbook: "{{ tpa_dir }}/architectures/lib/dynamic_groups.yml"
   tags: always
 
+# Refuses to upgrade a shared Barman server from this cluster.
+- name: Import upgrade precondition checks
+  import_playbook: "{{ tpa_dir }}/architectures/common/playbooks/upgrade_preconditions.yml"
+
 - name: Run clusterwide health check before upgrade
   any_errors_fatal: true
   max_fail_percentage: 0
@@ -77,17 +81,15 @@
   become: yes
   environment: "{{ target_environment }}"
   hosts: all
-  tasks: 
-  - name: Start WAL receiver on barman nodes if Barman version upgrade was skipped.
-    include_role:
-      name: barman
-      tasks_from: server-start-receive-wal.yml
-    when: 
-    - "'barman' in role"
-    - not (can_upgrade_barman|default(false))
+  tasks:
+  # Starts the WAL receiver again if Barman was not upgraded, resumes this
+  # cluster's scheduled backups on a shared Barman server, and checks
+  # Barman health.
   - name: Run barman checks
-    include_role: 
-      name: test
-      tasks_from: barman/basic.yml
+    include_role:
+      name: barman/update
+      tasks_from: post-check.yml
+    vars:
+      target_backups: "{{ barman_backed_nodes|default([]) }}"
     when: >
       'barman' in role

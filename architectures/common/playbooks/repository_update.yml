@@ -8,7 +8,10 @@
   become_user: root
   become: yes
   environment: "{{ target_environment }}"
-  hosts: "{{ update_hosts|default('all') }}"
+  # g_update_hosts is the set of instances this upgrade may change: all of
+  # them (or those named in update_hosts), minus any shared PEM or Barman
+  # server that is managed by another cluster.
+  hosts: g_update_hosts
   tasks:
   - name: Configure local-repo, if available
     include_role:

@@ -2,6 +2,29 @@
 
 # © Copyright EnterpriseDB UK Limited 2015-2026 - All rights reserved.
 
+# A PEM server declared with `pem_shared: true`, or a Barman server
+# declared with `barman_shared: true`, is deployed and managed by a
+# different cluster. This cluster only references it, so `tpaexec
+# upgrade` must never install packages or rewrite configuration on it.
+#
+# dynamic_groups.yml already leaves such instances out of g_update_hosts,
+# which is what every package check and upgrade play is scoped to. The
+# plays below make the consequences explicit before anything is changed:
+#
+# * An explicit request to upgrade a component that lives on a shared
+#   instance (pem-server, barman, pg-backup-api) is refused, with a
+#   message saying where to run that upgrade instead. With
+#   `--components=all`, those components are skipped with a warning and
+#   the rest of the upgrade proceeds.
+#
+# * PEM agents must not be newer than the PEM server they report to. When
+#   the server is shared, this cluster cannot upgrade it, so a pem-agent
+#   upgrade that would overtake the shared server is refused up front.
+#   Excluding the `pem-agent-version-check` task (`--excluded-tasks`)
+#   skips the agent upgrade instead and lets the rest of the upgrade
+#   proceed, for when the shared server cannot be upgraded within the
+#   same maintenance window.
+
 - name: Run precondition checks for before upgrade
   any_errors_fatal: true
   max_fail_percentage: 0
@@ -9,13 +32,135 @@
   become: yes
   environment: "{{ target_environment }}"
   hosts: all
-  tasks: 
-  - name: Ensure upgrade is not invoked for a shared PEM server
-    fail: 
-      fail_msg: "Upgrading with TPA is not supported for shared PEM servers"
-    when: (pem_shared|default(false)) is true
+  tasks:
+  - name: Record which shared components were selected for upgrade
+    set_fact:
+      _shared_pem_servers: "{{ groups['role_pem-server']|default([])|intersect(shared_instances|default([]))|list }}"
+      _shared_barman_servers: "{{ groups['role_barman']|default([])|intersect(shared_instances|default([]))|list }}"
+      _upgrade_all: "{{ upgrade_selector|strict_selects('all') }}"
 
-  - name: Ensure upgrade is not invoked for a shared Barman server
-    fail: 
-      fail_msg: "Upgrading with TPA is not supported for shared Barman servers"
-    when: (barman_shared|default(false)) is true
+  - name: Ensure a shared PEM server is not explicitly selected for upgrade
+    run_once: true
+    fail:
+      msg: >-
+        The PEM server {{ _shared_pem_servers|join(', ') }} is declared with
+        `pem_shared: true`, so it is deployed and managed by another cluster
+        and cannot be upgraded from this one. Run `tpaexec upgrade
+        --components=pem-server` from the cluster that deployed the PEM
+        server. To upgrade the other components of this cluster, remove
+        pem-server from --components (or use `--components=all`, which
+        skips shared components).
+    when:
+    - _shared_pem_servers is not empty
+    - not _upgrade_all
+    - upgrade_selector|strict_selects('pem-server')
+
+  - name: Ensure a shared Barman server is not explicitly selected for upgrade
+    run_once: true
+    fail:
+      msg: >-
+        The Barman server {{ _shared_barman_servers|join(', ') }} is declared
+        with `barman_shared: true`, so it is deployed and managed by another
+        cluster and cannot be upgraded from this one. Run `tpaexec upgrade
+        --components={{ _selected|join(',') }}` from the cluster that deployed
+        the Barman server. To upgrade the other components of this cluster,
+        remove {{ _selected|join(' and ') }} from --components (or use
+        `--components=all`, which skips shared components).
+    vars:
+      _selected: "{{ ['barman', 'pg-backup-api']|select('in', upgrade_selector.include)|list }}"
+    when:
+    - _shared_barman_servers is not empty
+    - not _upgrade_all
+    - upgrade_selector|strict_selects('barman') or upgrade_selector|strict_selects('pg-backup-api')
+
+  - name: Warn that components on shared instances will be skipped
+    debug:
+      msg: >-
+        --components=all was requested, but {{ shared_instances|join(', ') }}
+        {{ (shared_instances|length == 1)|ternary('is', 'are') }} managed by
+        another cluster (pem_shared/barman_shared). The PEM server, Barman and
+        pg-backup-api packages on
+        {{ (shared_instances|length == 1)|ternary('it', 'them') }} will not be
+        upgraded by this run; upgrade them from the cluster that deployed them.
+    run_once: true
+    when:
+    - shared_instances|default([]) is not empty
+    - _upgrade_all
+
+# PEM requires agents to be at the same version as the server or older.
+# When the server is managed by this cluster, the server upgrade runs in
+# the same `tpaexec upgrade` as the agents, so nothing else is needed.
+# When the server is shared, we read its installed version (read-only)
+# and compare it with the version the agents would be upgraded to.
+
+- name: Discover the installed PEM version on a shared PEM server
+  any_errors_fatal: true
+  max_fail_percentage: 0
+  become_user: root
+  become: yes
+  environment: "{{ target_environment }}"
+  hosts: role_pem-server
+  tasks:
+  - include_role:
+      name: pem/server/facts
+      tasks_from: pem-version.yml
+    when:
+    - inventory_hostname in shared_instances|default([])
+    - upgrade_selector|strict_selects('pem-agent') or upgrade_selector|strict_selects('all')
+
+- name: Ensure PEM agents would not be upgraded past a shared PEM server
+  any_errors_fatal: true
+  max_fail_percentage: 0
+  become_user: root
+  become: yes
+  environment: "{{ target_environment }}"
+  hosts: role_pem-agent:&g_update_hosts
+  tasks:
+  - when:
+    - upgrade_selector|strict_selects('pem-agent') or upgrade_selector|strict_selects('all')
+    - pem_server is defined
+    - pem_server in shared_instances|default([])
+    block:
+    - name: Determine the PEM agent version this upgrade would install
+      include_role:
+        name: pem/agent/pkg
+        tasks_from: candidate-version.yml
+
+    - name: Compare the target PEM agent version with the shared PEM server
+      set_fact:
+        _pem_server_version: "{{ hostvars[pem_server].pem_version }}"
+        _pem_agent_overtakes_server: >-
+          {{ pem_agent_candidate_version is version(hostvars[pem_server].pem_version, '>') }}
+
+    - name: Ensure the PEM agent upgrade does not overtake the shared PEM server
+      fail:
+        msg: >-
+          The PEM agent on {{ inventory_hostname }} would be upgraded to
+          {{ pem_agent_candidate_version }}, but the shared PEM server
+          {{ pem_server }} is at {{ _pem_server_version }}, and PEM agents must
+          not be newer than their server. Nothing has been changed. Either
+          upgrade the PEM server first, from the cluster that deployed it, and
+          re-run this upgrade; or re-run this upgrade with
+          `--excluded-tasks=pem-agent-version-check` to skip the PEM agent
+          upgrade on this cluster and continue with the other components
+          (the agents can be upgraded later, once the server has been).
+      when:
+      - _pem_agent_overtakes_server|bool
+      - task_selector|permits('pem-agent-version-check')
+
+    - name: Skip the PEM agent upgrade where it would overtake the shared PEM server
+      debug:
+        msg: >-
+          pem-agent-version-check is excluded: the PEM agent on
+          {{ inventory_hostname }} will NOT be upgraded, because
+          {{ pem_agent_candidate_version }} is newer than the shared PEM server
+          {{ pem_server }} ({{ _pem_server_version }}). Upgrade the PEM server
+          from the cluster that deployed it, then re-run
+          `tpaexec upgrade --components=pem-agent` here.
+      when:
+      - _pem_agent_overtakes_server|bool
+      - not task_selector|permits('pem-agent-version-check')
+
+    - name: Record whether the PEM agent upgrade is blocked by the shared PEM server
+      set_fact:
+        pem_agent_upgrade_blocked: "{{ _pem_agent_overtakes_server|bool }}"

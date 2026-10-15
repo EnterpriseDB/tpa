@@ -2,9 +2,28 @@
 
 # © Copyright EnterpriseDB UK Limited 2015-2026 - All rights reserved.
 
-- include_role:
+# Pre-upgrade health check for a Barman server. target_backups is the
+# list of Barman server names that back up instances of this cluster.
+#
+# On a Barman server that this cluster manages, we stop the WAL receiver
+# (which also removes /etc/tpa/barman-home-ok, so that neither
+# `barman cron` nor any scheduled `barman backup` runs until the upgrade
+# is done).
+#
+# On a shared Barman server (`barman_shared: true`, managed by another
+# cluster) we must not disturb the other clusters that use it, so we only
+# check and pause the scheduled backups of this cluster's own servers and
+# leave the WAL receivers and `barman cron` running.
+
+- name: Check Barman health
+  include_role:
     name: test
     tasks_from: barman/basic.yml
+  when: not barman_shared|default(false)
+
+- name: Check Barman health for the servers backed up for this cluster
+  include_tasks: check-server.yml
+  when: barman_shared|default(false)
 
 - name: Stop wal-receiver on barman nodes before checking in-progress backup jobs
   include_role:
@@ -13,9 +32,17 @@
   loop: "{{ target_backups }}"
   loop_control:
     loop_var: target_backup_name
+  when: not barman_shared|default(false)
+
+- name: Pause scheduled backups for this cluster on the shared Barman server
+  include_tasks: pause-backups.yml
+  loop: "{{ target_backups }}"
+  loop_control:
+    loop_var: target_backup_name
+  when: barman_shared|default(false)
 
 - name: Check for any unfinished backup jobs
-  include_role: 
+  include_role:
     name: test
     tasks_from: barman/check-running-backup.yml
   loop: "{{ target_backups }}"
