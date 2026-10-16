@@ -1,0 +1,13 @@
+- summary: Fix PEM agent password update failing when the PEM server holds duplicate server entries
+  description: |
+    `tpaexec deploy` no longer fails with "more than one row returned by a
+    subquery used as an expression" at the task "Update the agent-server
+    binding password for the monitoring server" when the PEM server has more
+    than one `pem.server` entry with the same host and port for a node. TPA
+    now finds the server through the agent-server binding of the agent it
+    registered (the `agent_id` in the agent's `agent.cfg`), and updates only
+    that binding. Other server entries, and bindings that belong to other
+    agents, are left unchanged.
+  type: bugfix
+  jira_tickets:
+  - TPA-1692
