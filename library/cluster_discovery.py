@@ -152,19 +152,15 @@ def cluster_discovery(module, conn):
     for s in cur.fetchall():
         settings.update({s[0]: s[1]})
 
-    try:
-        cur.execute("SHOW bdr.enable_builtin_connection_manager")
-        ebcm = cur.fetchone()
-    except psycopg2.Error as e:
-        # if the param does not exist, that's OK; if there is some
-        # other error, we need to let it propagate
-        if e.pgcode == "42704":
-            ebcm = None
-            cur.execute("ROLLBACK")
-        else:
-            raise
+    # The upgrade playbooks need to know whether PGD's built-in connection
+    # manager is enabled. The parameter exists only when the bdr extension
+    # is loaded, so we ask for it with missing_ok=true: SHOW would raise
+    # an error on every non-PGD instance, and although we could catch it
+    # here, Postgres would still log an ERROR/STATEMENT pair each time.
+    cur.execute("SELECT current_setting('bdr.enable_builtin_connection_manager', true)")
+    ebcm = cur.fetchone()[0]
     if ebcm is not None:
-        settings["bdr.enable_builtin_connection_manager"] = ebcm[0]
+        settings["bdr.enable_builtin_connection_manager"] = ebcm
 
     m["postgres_port"] = int(settings["port"])
     m["postgres_data_dir"] = settings["data_directory"]
