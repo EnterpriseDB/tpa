@@ -18,6 +18,17 @@
         - "{{ node_option.value }}"
   become: yes
   become_user: "{{ postgres_user }}"
+  register: alter_node_option_result
+  # bdr.alter_node_option() is Raft-replicated, so it fails with "could
+  # not establish consensus leader" if consensus is briefly lost (e.g.
+  # right after an upgrade restart). Retry only that error; the call is
+  # idempotent, so repeating it is safe.
+  until: >-
+    alter_node_option_result is succeeded
+    or 'could not establish consensus leader'
+    not in alter_node_option_result|string
+  retries: 30
+  delay: 2
   vars:
     this_node_facts:
       "{{ bdr_database_facts.bdr.node_config

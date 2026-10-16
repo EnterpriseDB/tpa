@@ -17,6 +17,16 @@
     become_user: "{{ postgres_user }}"
     become: yes
     register: create_tpa_schema
+    # Right after an upgrade, Raft consensus can still be settling and DDL
+    # fails with "global lock timeout", or with "failed to get a DDL epoch"
+    # / "could not establish consensus leader" if there is no leader yet.
+    # Retry only those errors.
+    until: >-
+      create_tpa_schema is succeeded
+      or not create_tpa_schema|string
+      is search('global lock timeout|could not establish consensus leader')
+    retries: 15
+    delay: 4
     vars:
       _task_environment:
         PGPASSWORD: "{{ vars['%s_password' % postgres_user] }}"
