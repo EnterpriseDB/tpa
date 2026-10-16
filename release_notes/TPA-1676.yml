@@ -1,0 +1,11 @@
+- summary: Retry node option changes that fail while Raft consensus is restoring
+  description: |
+    During PGD upgrades, `bdr.alter_node_option()` calls, such as unfencing
+    a node after the PGD 5-to-6 major upgrade, could fail with "could not
+    establish consensus leader" when Raft consensus was briefly lost after a
+    restart. TPA now retries these calls for up to a minute, and only for that
+    error, instead of failing the upgrade. The `tpaexec test` DDL check now
+    also retries when consensus is not yet restored.
+  type: bugfix
+  jira_tickets:
+  - TPA-1676
