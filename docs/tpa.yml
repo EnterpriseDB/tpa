@@ -40,6 +40,7 @@ nav:
   - Miscellaneous:
     - Ansible Tower (Automation Controller): tower.md
     - TPA, Ansible, and sudo: ansible-and-sudo.md
+    - Command journal: tpaexec-journal.md
     - PuTTY configuration: misc-configure-putty.md
     - Troubleshooting: misc-troubleshooting.md
     - Task selection: task-selection.md

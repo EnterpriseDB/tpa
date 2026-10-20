@@ -1756,6 +1756,40 @@ class Architecture:
             if p.returncode != 0:
                 raise ExternalCommandError(errstr)
 
+    def write_git_ignore(self) -> None:
+        """
+        Makes sure the cluster's .gitignore lists tpaexec.log.
+
+        tpaexec.log is the command journal that bin/tpaexec appends to in
+        the cluster directory (see docs/src/tpaexec-journal.md). It is a
+        local record of what was run, not part of the cluster definition,
+        so it should not be committed with the cluster, or pushed to a
+        Tower remote. TPA itself never adds it (provision adds only a
+        fixed list of files), but a later "git add ." or "git add -A"
+        would, so say so explicitly. An existing .gitignore is added to,
+        not replaced.
+        """
+        path = os.path.join(self.cluster, ".gitignore")
+        entry = "tpaexec.log"
+        try:
+            existing = ""
+            if os.path.exists(path):
+                with open(path, encoding="utf-8") as f:
+                    existing = f.read()
+                if entry in existing.splitlines():
+                    return
+                if existing and not existing.endswith("\n"):
+                    existing += "\n"
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(existing)
+                f.write(
+                    "# Command journal written by tpaexec: a local record of what\n"
+                    "# was run here, not part of the cluster definition.\n"
+                    f"{entry}\n"
+                )
+        except OSError as err:
+            raise ArchitectureError(f"Failed to write .gitignore: { err }") from err
+
     def setup_git_repository(self) -> None:
         """
         Creates a git repository for the cluster directory, adds the files and links that have
@@ -1805,9 +1839,11 @@ class Architecture:
                     f"Failed to add remote repository: { ece.errstr }"
                 ) from ece
 
+        self.write_git_ignore()
+
         files = [
             f
-            for f in ["config.yml", *self.links_to_create()]
+            for f in ["config.yml", ".gitignore", *self.links_to_create()]
             if os.path.exists(os.path.join(self.cluster, f))
         ]
 

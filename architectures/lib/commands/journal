@@ -1,0 +1,381 @@
+#!/usr/bin/env python3
+#
+# © Copyright EnterpriseDB UK Limited 2015-2026 - All rights reserved.
+
+"""
+tpaexec journal — display the command journal for a cluster.
+
+Reads <cluster_dir>/tpaexec.log (a JSONL file written automatically by
+tpaexec on every command invocation) and prints a human-readable summary.
+
+The output includes one line per command with timestamp, command name,
+exit code, duration, and a short config.yml hash.  Changes to config.yml
+between consecutive commands are flagged, as are non-zero exit codes.
+
+Usage:
+    tpaexec journal <cluster-dir> [options]
+"""
+
+import argparse
+import json
+import os
+import sys
+from datetime import datetime
+
+from tpaexec.journal import read_cluster_name
+
+# When outputting to a terminal with no explicit filters, limit the
+# number of entries shown to avoid flooding the screen.  The user can
+# override this with --last, or any other filter implies intent to see
+# specific results so the cap does not apply.
+DEFAULT_TERMINAL_LIMIT = 50
+
+
+def _parse_args(argv):
+    """Parse command-line arguments.
+
+    Called with sys.argv[1:] which, after tpaexec's dispatch, contains
+    any arguments the user passed after the cluster directory.
+    """
+    parser = argparse.ArgumentParser(
+        prog="tpaexec journal",
+        description="Display the command journal for a cluster.",
+    )
+    parser.add_argument(
+        "--failed",
+        action="store_true",
+        help="Show only commands with non-zero exit codes.",
+    )
+    parser.add_argument(
+        "--last",
+        type=int,
+        metavar="N",
+        help="Show only the last N command entries.",
+    )
+    parser.add_argument(
+        "--command",
+        type=str,
+        metavar="NAME",
+        help="Show only entries for the given command " "(e.g. deploy, provision).",
+    )
+    parser.add_argument(
+        "--since",
+        type=str,
+        metavar="DATE",
+        help="Show entries after DATE. Accepts YYYY-MM-DD or "
+        "YYYY-MM-DDTHH:MM (in local time).",
+    )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        dest="json_output",
+        help="Output matching entries as raw JSONL instead of " "a formatted table.",
+    )
+    return parser.parse_args(argv)
+
+
+def _parse_since(since_str):
+    """Parse the --since argument into a timezone-aware datetime.
+
+    Accepts two formats, both read as local time on this machine (the
+    same clock that ansible.log uses):
+      - YYYY-MM-DD      (start of that day)
+      - YYYY-MM-DDTHH:MM
+    Returns None if parsing fails, letting the caller
+    print a helpful error.
+    """
+    for fmt in ("%Y-%m-%dT%H:%M", "%Y-%m-%d"):
+        try:
+            # astimezone() on a naive datetime means "this is local time".
+            return datetime.strptime(since_str, fmt).astimezone()
+        except ValueError:
+            continue
+    return None
+
+
+def _entry_time(entry):
+    """Return an entry's timestamp as a timezone-aware datetime.
+
+    Returns None if the timestamp is missing or unreadable.  Entries are
+    written in local time with a UTC offset, and entries from different
+    machines, or from either side of a daylight saving change, can have
+    different offsets, so comparisons must be between datetimes and not
+    between strings.  A timestamp with no offset is taken to be local
+    time.
+    """
+    try:
+        when = datetime.fromisoformat(entry.get("timestamp", ""))
+    except (TypeError, ValueError):
+        return None
+    if when.tzinfo is None:
+        when = when.astimezone()
+    return when
+
+
+def _short_hash(h):
+    """Return the first 8 characters of a hash, or '-' if None."""
+    if h is None:
+        return "-"
+    return h[:8]
+
+
+def _format_duration(seconds):
+    """Format duration as a human-friendly string.
+
+    Durations under 60 seconds are shown as e.g. '1.2s'.
+    Durations of 60 seconds or more are shown as e.g. '5m 12s'.
+    """
+    if seconds < 60:
+        return f"{seconds:.1f}s"
+    minutes = int(seconds) // 60
+    secs = int(seconds) % 60
+    return f"{minutes}m {secs:02d}s"
+
+
+def _build_status(exit_code, config_changed, tpa_change=None, python_change=None):
+    """Build the status string for a journal entry.
+
+    Combines failure and change indicators into a single field.
+    FAILED comes first since it's more urgent.  tpa_change and
+    python_change are (old, new) tuples when the TPA or Python version
+    differs from the previous entry, otherwise None.
+
+    An exit code of -1 is not a real exit status: bin/tpaexec records it
+    when tpaexec was terminated by a signal before the command finished.
+    """
+    parts = []
+    if exit_code < 0:
+        parts.append("INTERRUPTED")
+    elif exit_code != 0:
+        parts.append("FAILED")
+    if config_changed:
+        parts.append("config changed")
+    if tpa_change:
+        parts.append(f"TPA {tpa_change[0]} -> {tpa_change[1]}")
+    if python_change:
+        parts.append(f"Python {python_change[0]} -> {python_change[1]}")
+    return ", ".join(parts)
+
+
+def _find_changes(commands):
+    """Work out what changed between each entry and the one before it.
+
+    Returns a dict keyed by id(entry) giving the config.yml, TPA version
+    and Python version differences.  This is done over the whole history
+    before any filter is applied, so that a change is reported on the
+    entry where it actually happened and --last, --command and the like
+    cannot hide it or pin it on the wrong entry.
+
+    A missing value (no config.yml yet, or an entry without the field)
+    is not treated as a change and does not replace the previous value.
+    A new TPA or Python version usually means TPA was upgraded or its
+    virtualenv rebuilt, which is a common thing to want to know when a
+    cluster starts behaving differently.
+    """
+    prev = {"config": None, "tpa": None, "python": None}
+    fields = (
+        ("config", "config_yml_sha256"),
+        ("tpa", "tpa_version"),
+        ("python", "python"),
+    )
+    changes = {}
+    for entry in commands:
+        found = {}
+        for name, key in fields:
+            value = entry.get(key)
+            if value is None:
+                found[name] = None
+                continue
+            old = prev[name]
+            found[name] = (old, value) if old is not None and old != value else None
+            prev[name] = value
+        changes[id(entry)] = found
+    return changes
+
+
+def _print_journal(cluster_dir, args):
+    """Read the journal file and print formatted output.
+
+    Handles missing journals, empty journals, and journals without
+    an init line (defensive, shouldn't happen with current code).
+    """
+    journal_path = os.path.join(cluster_dir, "tpaexec.log")
+
+    # If the journal file doesn't exist, print a helpful message.
+    if not os.path.isfile(journal_path):
+        # Try to identify the cluster for a friendlier message.
+        name = read_cluster_name(cluster_dir)
+        if name is None:
+            name = os.path.basename(os.path.abspath(cluster_dir))
+        print(f"No journal found for cluster {name}.")
+        print(
+            "The journal (tpaexec.log) is created automatically"
+            " on the next tpaexec command."
+        )
+        sys.exit(1)
+
+    # Read all lines and separate init entries from command entries.
+    #
+    # TPA only ever appends whole lines, but the file is also meant to
+    # be rotated, trimmed or copied around by hand, and a write can be
+    # cut short (disk full, killed process).  A damaged line must not
+    # make the rest of the history unreadable, so skip it and say so.
+    cluster_name = None
+    commands = []
+    skipped = 0
+    with open(journal_path) as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                entry = json.loads(line)
+            except json.JSONDecodeError:
+                skipped += 1
+                continue
+            if not isinstance(entry, dict):
+                skipped += 1
+                continue
+            if entry.get("event") == "init":
+                cluster_name = entry.get("cluster_name")
+            else:
+                commands.append(entry)
+
+    if skipped:
+        print(
+            f"Warning: skipped {skipped} unreadable line(s) in " f"{journal_path}",
+            file=sys.stderr,
+        )
+
+    # Fall back to config.yml or directory name if no init line.
+    if cluster_name is None:
+        cluster_name = read_cluster_name(cluster_dir)
+    if cluster_name is None:
+        cluster_name = os.path.basename(os.path.abspath(cluster_dir))
+
+    # Parse --since into a datetime for comparison, if provided.
+    since_dt = None
+    if args.since:
+        since_dt = _parse_since(args.since)
+        if since_dt is None:
+            print(
+                f"Invalid date format: {args.since}\n"
+                "Use YYYY-MM-DD or YYYY-MM-DDTHH:MM",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+
+    # Compare consecutive entries before filtering, so that a change is
+    # attributed to the entry where it happened regardless of filters.
+    changes = _find_changes(commands)
+
+    # Apply filters.  Order matters: --since and --command filter
+    # the full list, --failed narrows further, --last is applied
+    # last so it acts on the already-filtered results.
+    if since_dt is not None:
+        commands = [
+            e
+            for e in commands
+            if (when := _entry_time(e)) is not None and when >= since_dt
+        ]
+
+    if args.command:
+        commands = [e for e in commands if e.get("command") == args.command]
+
+    if args.failed:
+        commands = [e for e in commands if e.get("exit_code", 0) != 0]
+
+    if args.last is not None and args.last > 0:
+        commands = commands[-args.last :]
+
+    # When writing to a terminal with no explicit filters, apply a
+    # default limit so we don't flood the screen with months of
+    # history.  Any filter (--last, --since, --command, --failed)
+    # signals user intent, so the cap is skipped.
+    has_filter = (
+        args.last is not None
+        or args.since is not None
+        or args.command is not None
+        or args.failed
+    )
+    truncated = False
+    total = len(commands)
+    if (
+        not has_filter
+        and not args.json_output
+        and sys.stdout.isatty()
+        and total > DEFAULT_TERMINAL_LIMIT
+    ):
+        commands = commands[-DEFAULT_TERMINAL_LIMIT:]
+        truncated = True
+
+    # --json mode: output raw JSONL for piping to other tools.
+    if args.json_output:
+        for entry in commands:
+            print(json.dumps(entry))
+        return
+
+    # Print header.
+    print(f"Cluster: {cluster_name}")
+
+    if not commands:
+        if args.failed:
+            print("  No failed commands recorded.")
+        else:
+            print("  No commands recorded.")
+        return
+
+    # Print column headers.
+    print(
+        f"  {'Date':17s}  {'Command':14s}"
+        f"  {'Exit':>4s}  {'Duration':>8s}"
+        f"  {'Config':8s}  Status"
+    )
+    print(
+        f"  {'-' * 17}  {'-' * 14}" f"  {'-' * 4}  {'-' * 8}" f"  {'-' * 8}  {'-' * 20}"
+    )
+
+    for entry in commands:
+        # Timestamp: show date and time to the minute.
+        ts = entry.get("timestamp", "")[:16].replace("T", " ")
+
+        command = entry.get("command", "?")
+        exit_code = entry.get("exit_code", 0)
+        duration = entry.get("duration_seconds", 0)
+        config_hash = entry.get("config_yml_sha256")
+
+        # What changed since the previous entry in the full history
+        # (see _find_changes), not merely the previous one displayed.
+        change = changes[id(entry)]
+        status = _build_status(
+            exit_code,
+            change["config"] is not None,
+            change["tpa"],
+            change["python"],
+        )
+
+        print(
+            f"  {ts:17s}  {command:14s}"
+            f"  {exit_code:4d}  {_format_duration(duration):>8s}"
+            f"  {_short_hash(config_hash):8s}  {status}"
+        )
+
+    # If we truncated the output, tell the user how to see more.
+    if truncated:
+        print(
+            f"\n  Showing last {DEFAULT_TERMINAL_LIMIT} of"
+            f" {total} entries."
+            " Use --last or --since to see more."
+        )
+
+
+def main():
+    # tpaexec has already cd'd into the cluster directory before
+    # invoking this script, so getcwd() is the cluster directory.
+    cluster_dir = os.getcwd()
+    args = _parse_args(sys.argv[1:])
+    _print_journal(cluster_dir, args)
+
+
+if __name__ == "__main__":
+    main()

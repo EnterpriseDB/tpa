@@ -463,6 +463,13 @@ option. (Note that in an Ansible Tower cluster, a git repository is
 required and will be created later by `tpaexec provision` if it does not
 already exist.)
 
+The repository also contains a `.gitignore` that lists `tpaexec.log`,
+the [command journal](tpaexec-journal.md) that tpaexec keeps in the
+cluster directory. The journal is a local record of what was run, not
+part of the cluster definition, so it is kept out of the repository
+(and out of the Tower remote, if you use one). `ansible.log` is not
+listed there; TPA never adds it, but you should avoid committing it too.
+
 ## Keyring backend for vault password
 
 TPA generates a cluster-specific Ansible vault password.

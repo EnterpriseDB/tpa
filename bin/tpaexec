@@ -56,6 +56,190 @@ TPA_VENV=${TPA_VENV:-$TPA_DIR/tpa-venv}
 
 export PYTHONPATH=${PYTHONPATH:+$PYTHONPATH:}$TPA_DIR/lib
 
+## Journal logging
+#
+# Records each tpaexec invocation in a JSONL file (tpaexec.log) inside
+# the cluster directory.  The journal is append-only and best-effort:
+# a failure to write an entry never affects the tpaexec command itself
+# (stderr is suppressed and the "|| true" in _journal_write ensures a
+# zero exit).  See lib/tpaexec/journal.py for the Python side and
+# docs/src/tpaexec-journal.md for user-facing documentation.
+
+# Return the current time as a fractional epoch (seconds since 1970).
+# Prefers Python's time.time() for sub-second precision; falls back to
+# date +%s if Python is unavailable.
+_epoch() {
+    if [[ -n ${EPOCHREALTIME:-} ]]; then
+        # bash 5+ has the time built in, which saves starting Python
+        # twice per command.  The radix character follows the locale,
+        # so it may be a comma.
+        echo "${EPOCHREALTIME/,/.}"
+    else
+        $PYTHON -c "import time; print(time.time())" 2>/dev/null || date +%s
+    fi
+}
+
+# Determine the TPA version string for journal entries.  Checks the
+# VERSION file first (present in packaged installations), then falls
+# back to git describe (for development checkouts), and finally
+# returns "unknown" if neither is available.
+_tpa_version_string() {
+    if [[ -f $TPA_DIR/VERSION ]]; then
+        cat "$TPA_DIR/VERSION"
+    elif [[ -e $TPA_DIR/.git ]] && command -v git &>/dev/null; then
+        (cd "$TPA_DIR" && git describe 2>/dev/null || echo "unknown")
+    else
+        echo "unknown"
+    fi
+}
+
+# Write a journal entry by invoking journal.py as a subprocess.
+# Running in a subprocess keeps the journal logic isolated — any
+# Python exception or I/O error is contained and cannot propagate
+# back to the calling tpaexec command.  The first argument is the
+# cluster directory, which journal.py is run in: it takes no path of its
+# own and only ever writes ./tpaexec.log there.  Remaining positional
+# args after shift 5 are the original argv the user passed to tpaexec.
+#
+# Nothing the writer does may reach the user or hold them up:
+#
+#   - Both its stdout and stderr are discarded.  Some commands have
+#     output that is parsed (show-password, show-vault), so a stray
+#     print must not end up in it.
+#   - It runs in the background and is waited for only for a bounded
+#     time (about ten seconds, polling every 50ms).  It normally
+#     finishes in well under a second; if it is stuck, it is left
+#     behind and tpaexec exits rather than hanging at the end of an
+#     otherwise finished command.  The version lookups are inside the
+#     background subshell too, so they are covered by the same limit.
+_journal_write() {
+    local journal_dir="$1"
+    local cmd="$2"
+    local exit_code="$3"
+    local start_epoch="$4"
+    local end_epoch="$5"
+    shift 5
+
+    # CDPATH is cleared and "--" used so that neither the environment nor
+    # an unusual directory name can send us somewhere else (or make cd
+    # print the directory).  If the cd fails, nothing is written.
+    (
+        CDPATH= cd -- "$journal_dir" && \
+        $PYTHON "$TPA_DIR/lib/tpaexec/journal.py" \
+            "$cmd" "$exit_code" "$start_epoch" "$end_epoch" \
+            "$(_tpa_version_string)" "$(_python_version)" "$@"
+    ) >/dev/null 2>&1 &
+
+    local pid=$! tries=0
+    while kill -0 "$pid" 2>/dev/null; do
+        tries=$((tries + 1))
+        if [[ $tries -gt 140 ]]; then
+            break
+        fi
+        sleep 0.05
+    done
+    return 0
+}
+
+# Try to identify the cluster directory from the command arguments.
+# Scans for the first non-option argument that is an existing directory.
+# Used by configure/reconfigure where we haven't yet cd'd into the
+# cluster directory (unlike deploy/provision which cd early on).
+_cluster_dir_from_args() {
+    for arg in "$@"; do
+        if [[ $arg != -* && -d $arg ]]; then
+            echo "$arg"
+            return
+        fi
+    done
+}
+
+# State used by _journal_on_exit, filled in by _journal_arm.
+_journal_kind=""
+_journal_cmd=""
+_journal_start=""
+_journal_argv=()
+
+# Set to 1 at the very end of the script, once the command has run to
+# completion.  Every successful path falls off the end of the script (no
+# command path calls "exit 0"), so an exit status of 0 without this flag
+# means the script was terminated by a signal; see _journal_on_exit.
+_journal_finished=""
+
+# Arrange for the current command to be journaled when the script exits.
+#
+# The entry is written from an EXIT trap so that the command itself runs
+# unmodified, with "set -e" intact.  Wrapping it in "cmd && rc=0 || rc=$?"
+# would not do: bash ignores "set -e" for everything inside a function
+# called from an && or || list, so deploy() would carry on to
+# "playbook deploy.yml" after a failed provision().  The trap fires on
+# every exit path, including error(), which calls "exit 1" directly, and
+# sees the real exit status in $?.
+#
+# Arguments: <kind> <command> [argv...], where kind says how to find the
+# cluster directory once the command has finished:
+#   args     - first existing directory among argv (configure/reconfigure,
+#              which don't cd into the cluster directory themselves)
+#   cwd      - the current directory (the dispatcher has already cd'd
+#              into the cluster directory)
+#   cwd-conf - the current directory, but only if it holds a config.yml
+#              (custom commands, which may not target a cluster at all)
+_journal_arm() {
+    _journal_kind=$1
+    _journal_cmd=$2
+    shift 2
+    _journal_argv=("$@")
+    # This runs before the user's command, under "set -e", so it must not
+    # be able to fail: a problem here would stop the command from running.
+    _journal_start=$(_epoch) || _journal_start=0
+    trap _journal_on_exit EXIT
+}
+
+# EXIT trap handler installed by _journal_arm.  Records the entry, then
+# exits with the status the command finished with.  Everything here is
+# best-effort: "set +e" stops a failure in the handler from changing
+# the exit status that the user's command produced.
+_journal_on_exit() {
+    local rc=$?
+    set +e
+    trap - EXIT
+
+    # When a signal (Ctrl-C, kill, hangup) terminates the script, bash
+    # still runs this trap but reports $? as 0, which would be journaled
+    # as a success.  We cannot tell which signal it was without trapping
+    # signals, and trapping TERM would make tpaexec ignore "kill" until
+    # the running command ends, so only note that the command did not
+    # complete: -1.  The script itself still exits with the status bash
+    # gives it.
+    local journal_rc=$rc
+    if [[ $rc -eq 0 && -z $_journal_finished ]]; then
+        journal_rc=-1
+    fi
+
+    local dir=""
+    case $_journal_kind in
+        args)
+            dir=$(_cluster_dir_from_args \
+                ${_journal_argv[@]+"${_journal_argv[@]}"})
+            ;;
+        cwd)
+            dir=$(pwd)
+            ;;
+        cwd-conf)
+            if [[ -f "$(pwd)/config.yml" ]]; then
+                dir=$(pwd)
+            fi
+            ;;
+    esac
+
+    if [[ -n $dir && -d $dir ]]; then
+        _journal_write "$dir" "$_journal_cmd" "$journal_rc" \
+            "$_journal_start" "$(_epoch)" \
+            ${_journal_argv[@]+"${_journal_argv[@]}"}
+    fi
+    exit "$rc"
+}
+
 ## Command functions
 #
 # These functions handle the various tpaexec commands.
@@ -644,6 +828,7 @@ Available help topics:
     ping        Test ssh connectivity to cluster instances
     cmd         Execute arbitrary Ansible commands
     playbook    Execute arbitrary Ansible playbooks
+    journal     Show the command history for a cluster
 
   Cluster management
 
@@ -1318,19 +1503,48 @@ case "$command" in
         error "Please use 'tpaexec upgrade' instead"
         ;;
 
-    info|version|setup|configure|reconfigure|selftest)
+    info|version|setup|selftest)
         $command "$@"
         ;;
+
+    # Configure/reconfigure: the cluster directory is a positional arg
+    # rather than being cd'd into, so the journal handler extracts it
+    # from the arguments and only journals if the directory exists (it
+    # may not if configure failed before creating it).  See
+    # _journal_arm for why this uses an EXIT trap.
+    configure|reconfigure)
+        _journal_arm args "$command" "$@"
+        $command "$@"
+        ;;
+
+    # Cluster commands that have already cd'd into the cluster directory.
+    # The journal handler uses $(pwd) for the journal path since the cd
+    # happened earlier in the argument-handling section.
     cmd|ping|provision|deprovision|playbook)
+        _journal_arm cwd "$command" "$@"
         time $command "$@"
         ;;
 
+    # Long-running cluster operations — same journal logic as above.
     deploy|upgrade|switch2cm)
+        _journal_arm cwd "$command" "$@"
         time $command "$@"
-        real_exit_status=$?
-        exit $real_exit_status
         ;;
+
+    # Read-only query commands that should not be journaled.
+    journal)
+        try_as_playbook_or_script "$@"
+        ;;
+
+    # Custom commands (playbooks/scripts under commands/).  Only journal
+    # if we're inside a cluster directory (indicated by the presence of
+    # config.yml), since custom commands might not target a cluster.
     *)
+        _journal_arm cwd-conf "$command" "$@"
         try_as_playbook_or_script "$@"
         ;;
 esac
+
+# Reached only if the command ran to completion with a zero status (a
+# failure exits earlier); see _journal_finished.
+_journal_finished=1
