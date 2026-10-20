@@ -44,10 +44,12 @@ auto.allow.hosts={{ efm_conf_settings['auto.allow.hosts']|default(true) |bool }}
 stable.nodes.file={{ efm_conf_settings['stable.nodes.file']|default(true) | bool }}
 db.reuse.connection.count={{ efm_conf_settings['db.reuse.connection.count']|default(0) }}
 auto.failover={{ efm_conf_settings['auto.failover']|default(true) | bool }}
-{# A cascading replica is one whose upstream is not the root of the configured
-   replication tree. Do not use upstream_primary here: after a switchover it is
-   set to the current primary, which would make every other standby look like
-   a cascading replica (see TPA-1677). #}
+{# Whether a standby is a cascading replica is declared in config.yml through
+   its upstream: it is cascading if its upstream is not the root of the
+   configured replication tree. TPA must not infer this from the live topology.
+   In particular do not use upstream_primary here: after a switchover it is set
+   to the current primary, which would make every other standby look like a
+   cascading replica (see TPA-1677). #}
 {% set is_cascading_replica = upstream is defined and (inventory_hostname|upstream_root(hostvars)) != upstream %}
 {% if postgres_version is version('11', '<=') or is_cascading_replica %}
 auto.reconfigure=false

@@ -128,9 +128,11 @@ rules are applied when generating the EFM configuration:
   promotion. This can be used to prevent specific standbys, such as DR or
   reporting nodes, from being promoted to primary.
 - **Cascading standbys** (nodes that are not directly replicating from the
-  primary) are also not promotable. This is decided from the replication
-  topology in `config.yml` (the node's `upstream`), so it does not change
-  after a switchover.
+  primary) are also not promotable. A standby is cascading only if its
+  `upstream` in `config.yml` is another standby. TPA never changes this on
+  its own, for example after a switchover or failover. To make a standby
+  cascading, or to stop it being cascading, change its `upstream` in
+  `config.yml`.
 - All other nodes are considered promotable by default.
 
 To explicitly prevent a standby from being promoted, add
