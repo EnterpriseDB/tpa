@@ -14,8 +14,14 @@ import datetime
 import psycopg2
 from psycopg2 import Error
 
+# How long to keep retrying initialisation (connect, create table, wait for
+# replication) before giving up. The cluster may still be settling (Raft
+# leader election, Connection Manager routing) when we start.
+INIT_TIMEOUT = 120
+
 connections = {}
 states = {}
+init_started = {}
 nodes = {}
 bad_times = {}
 last_errors = {}
@@ -97,6 +103,7 @@ def main():
                 # only when we transition states or something goes wrong.
 
                 if states[conninfo] == "initialised":
+                    last_errors.pop(conninfo, None)
                     print(f"[{now}] connected to {node} via '{conninfo}'")
 
                 elif states[conninfo] == "bad":
@@ -116,15 +123,29 @@ def main():
                 err = str(e).strip()
                 node = nodes.get(conninfo, "unknown")
 
-                # If we failed while trying to create the tables, retrying isn't
-                # likely to improve matters. Safest to just bail out.
+                # Failures during initialisation are often transient while the
+                # cluster settles, so we retry for INIT_TIMEOUT seconds and
+                # bail out only if it never works.
 
                 if not states.get(conninfo):
-                    print(
-                        f"[{now}] FATAL: initialisation failed (connected to "
-                        f"{node} via '{conninfo}'): {err}"
-                    )
-                    sys.exit(-1)
+                    first = init_started.setdefault(conninfo, now)
+                    waited = (now - first) / datetime.timedelta(seconds=1)
+
+                    if waited > INIT_TIMEOUT:
+                        print(
+                            f"[{now}] FATAL: initialisation failed after "
+                            f"{round(waited)}s (connected to {node} via "
+                            f"'{conninfo}'): {err}"
+                        )
+                        sys.exit(-1)
+
+                    if err != last_errors.get(conninfo):
+                        print(
+                            f"[{now}] initialisation failed, retrying "
+                            f"(connected to {node} via '{conninfo}'): {err}"
+                        )
+                    last_errors[conninfo] = err
+                    connections[conninfo] = None
 
                 # Other than that, errors while trying to connect or run a query
                 # are just ordinary events to keep track of.
