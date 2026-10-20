@@ -10,9 +10,11 @@
     standby again. That node was marked non-promotable, so EFM dropped its
     replication slots and did not recreate them, and the standbys stopped
     replicating. EFM also had no standby it could fail over to. TPA now treats
-    only standbys that replicate from another standby as cascading replicas,
-    so the other standbys keep `auto.reconfigure=true` and `promotable=true`
-    after any number of switchovers.
+    only standbys that replicate from another standby, as declared by
+    `upstream` in config.yml, as cascading replicas. The other standbys keep
+    `auto.reconfigure=true` and `promotable=true` after any number of
+    switchovers, and a `tpaexec deploy` after a switchover no longer changes
+    these settings.
   type: bugfix
   jira_tickets:
   - TPA-1677
