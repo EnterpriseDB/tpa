@@ -1,0 +1,18 @@
+- summary: Fix EFM standbys not following the primary after a second switchover
+  description: |
+    On an M1 cluster that uses EFM and has more than one standby attached
+    directly to the primary, `tpaexec switchover` and `tpaexec upgrade` could
+    leave some standbys unable to follow a later switchover. After the first
+    switchover, TPA wrote `auto.reconfigure=false` and `promotable=false` to
+    the EFM properties of every standby whose configured upstream was the
+    original primary, as if it were a cascading replica. At the next
+    switchover those standbys kept following the node that had just become a
+    standby again. That node was marked non-promotable, so EFM dropped its
+    replication slots and did not recreate them, and the standbys stopped
+    replicating. EFM also had no standby it could fail over to. TPA now treats
+    only standbys that replicate from another standby as cascading replicas,
+    so the other standbys keep `auto.reconfigure=true` and `promotable=true`
+    after any number of switchovers.
+  type: bugfix
+  jira_tickets:
+  - TPA-1677
