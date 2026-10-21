@@ -124,7 +124,10 @@ runs:
         echo "::endgroup::"
         exit $status
       shell: bash {0}
-      if: inputs.tpa_package_cache == 'true'
+      # download-packages doesn't support SLES yet (see
+      # architectures/lib/commands/download-packages.sh), so skip it for SLES
+      # regardless of tpa_package_cache.
+      if: inputs.tpa_package_cache == 'true' && env.IMAGE_OS != 'sles'
 
     # tpaexec upgrade auto-detects a bdr_version-4 cluster (see
     # architectures/PGD-X/commands/upgrade.yml's bdr4_major_version_upgrade

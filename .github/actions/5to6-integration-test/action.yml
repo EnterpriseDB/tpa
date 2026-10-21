@@ -142,7 +142,13 @@ runs:
         echo "::endgroup::"
         exit $status
       shell: bash {0}
-      if: inputs.tpa_package_cache == 'true' && inputs.tpa_standalone_proxy != 'true'
+      # download-packages doesn't support SLES yet (see
+      # architectures/lib/commands/download-packages.sh), so skip it for SLES
+      # regardless of tpa_package_cache.
+      if: >-
+        inputs.tpa_package_cache == 'true'
+        && inputs.tpa_standalone_proxy != 'true'
+        && env.IMAGE_OS != 'sles'
 
     - name: Run Upgrade command
       working-directory: ${{ inputs.source_directory }}
