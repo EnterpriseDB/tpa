@@ -72,8 +72,9 @@ def _hostvars(live_upstream=None, record_configured=False, upstream_primary=None
 
     `live_upstream` overrides `upstream` the way postgres/facts does after a
     switchover; `record_configured` adds the configured_upstream that
-    postgres/facts saves first; `upstream_primary` is set the way init,
-    efm/config and efm/switchover set it.
+    postgres/facts saves first; `upstream_primary` is set the way init sets it
+    (the root of the declared tree), or to the current primary the way TPA
+    used to set it after a switchover.
     """
     hostvars = {}
     for name, conf in CONFIGURED.items():
@@ -133,10 +134,11 @@ def test_first_deploy(host):
 @pytest.mark.parametrize("target", ["uniform", "untried", "unfurl"])
 @pytest.mark.parametrize("host", EXPECTED)
 def test_after_switchover_in_the_same_run(host, target):
-    """Re-render in the same run as a switchover.
+    """Render with upstream_primary set to the new primary.
 
-    tpaexec switchover re-renders the file with upstream_primary set to the
-    new primary, but `upstream` still the declared value.
+    TPA used to do this after a switchover, with `upstream` still the declared
+    value. The settings must not depend on upstream_primary, so they stay the
+    same.
     """
     hostvars = _hostvars(record_configured=True, upstream_primary=target)
     assert _flags(host, hostvars) == EXPECTED[host]

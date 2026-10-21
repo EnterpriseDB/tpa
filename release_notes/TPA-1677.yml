@@ -14,7 +14,9 @@
     `upstream` in config.yml, as cascading replicas. The other standbys keep
     `auto.reconfigure=true` and `promotable=true` after any number of
     switchovers, and a `tpaexec deploy` after a switchover no longer changes
-    these settings.
+    these settings. Because the settings no longer depend on which node is
+    the primary, `tpaexec switchover` no longer rewrites the EFM
+    configuration after the switchover.
   type: bugfix
   jira_tickets:
   - TPA-1677
