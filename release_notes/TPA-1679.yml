@@ -1,0 +1,10 @@
+- summary: Retry repository package downloads that fail on network errors
+  description: |
+    On RedHat-family systems, TPA installs the EPEL, PGDG, and EDB
+    repository packages from a URL. A short network failure, such as
+    `dl.fedoraproject.org` being briefly unreachable, made the deploy
+    fail at this step. TPA now retries the download up to five times,
+    ten seconds apart, before it fails.
+  type: bugfix
+  jira_tickets:
+  - TPA-1679
