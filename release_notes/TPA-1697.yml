@@ -1,0 +1,13 @@
+- summary: Fix start-postgres and stop-postgres on EFM clusters
+  description: |
+    `tpaexec start-postgres` and `tpaexec stop-postgres` tried to start or
+    stop the `repmgr` service on every non-BDR primary and replica,
+    whatever the cluster's `failover_manager`, so on an EFM cluster both
+    commands failed with "Could not find the requested service repmgr".
+    They now manage repmgr only when `failover_manager` is `repmgr`, and
+    on EFM clusters stop the EFM agent before stopping Postgres and start
+    it again after Postgres is up, so EFM does not treat the stopped
+    primary as a failure.
+  type: bugfix
+  jira_tickets:
+  - TPA-1697
