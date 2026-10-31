@@ -105,7 +105,8 @@ If this list is empty, no extensions will be automatically included.
 
 By default, the PEM server creates a self-signed certificate pair,
 `server-pem.crt` and `server-pem.key` and configures the webserver to use them
-for HTTPS access.
+for HTTPS access. TPA keeps the private key, whether generated or
+user-provided, owned by root with mode 0600.
 
 The size of `server-pem.key` can be modified adding the variable `pem_rsa_key_size`
 to the `cluster_vars` section:
