@@ -23,6 +23,16 @@
   when:
     log_min_messages is defined
 
+- name: Update postgres `timezone` setting if necessary
+  include_role:
+    name: config/add_to_obj
+  vars:
+    object_varname: postgres_config
+    object_contents:
+      timezone: "{{ timezone }}"
+  when:
+    timezone is defined
+
 - name: Update postgres `synchronous_commit` setting if necessary
   include_role:
     name: config/add_to_obj

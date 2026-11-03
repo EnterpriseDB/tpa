@@ -29,7 +29,10 @@ log_rotation_age = 0
 log_rotation_size = 0
 {% endif %}
 
-log_timezone = 'UTC'
+log_timezone = '{{ log_timezone|default('UTC') }}'
+{% if timezone is defined %}
+timezone = '{{ timezone }}'
+{% endif %}
 log_checkpoints = on
 log_connections = {{ log_connections|default('off') }}
 log_disconnections = {{ log_disconnections|default('off') }}

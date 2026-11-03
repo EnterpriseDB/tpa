@@ -225,6 +225,9 @@ You can change these defaults using the following cluster variables.
 - `logging_collector` sets the Postgres GUC of the same name. Defaults
   to `off` if `log_destination` is `syslog`, otherwise `on`.
 
+- `log_timezone` sets the Postgres GUC of the same name, the time zone
+  used for timestamps in the server log. Defaults to `UTC`.
+
 If you select a `log_destination` other than `syslog` TPA will set up
 the Postgres logging collector to write the logs. In all cases, TPA will
 take care of creating the directories and configuring log rotation.
@@ -265,6 +268,30 @@ final extension—for example as part of a hook—this is stored in the
 Ansible fact `postgres_log_file_with_extension`. This cannot be set
 directly.
 !!!
+
+## Time zones
+
+By default, TPA does not set the Postgres `timezone` GUC, so the
+server uses the value that `initdb` wrote into `postgresql.conf` from
+the host's own time zone (usually `UTC` on a server). Set the
+`timezone` cluster variable to choose the session default time zone
+for displaying and interpreting `timestamp with time zone` values
+instead:
+
+```yaml
+cluster_vars:
+  timezone: 'America/Denver'
+  log_timezone: 'America/Denver'
+```
+
+`log_timezone` is independent and defaults to `UTC` regardless of
+`timezone`; see [Postgres logging](#postgres-logging). Both accept any
+name Postgres recognises (a full zone name such as `Europe/Paris`, an
+abbreviation such as `EST5EDT`, or `UTC`), and a change to either
+takes effect with a reload, so a redeploy does not restart Postgres.
+Postgres rejects an unknown name at reload and keeps the previous
+value, but it refuses to start with one, so check the spelling before
+the next restart. Clients can still override `timezone` per session.
 
 ## SSL configuration
 
