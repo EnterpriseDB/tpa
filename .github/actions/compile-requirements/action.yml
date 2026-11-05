@@ -1,0 +1,77 @@
+# © Copyright EnterpriseDB UK Limited 2015-2026 - All rights reserved.
+
+name: "Compile requirements"
+description: >
+  Build the python wheels missing from the build-dependencies index for one
+  architecture and platform, then share the generated requirements files.
+  Expects the tpa-internal repository checked out in the workspace and
+  foundation-packaging checked out in ./foundation.
+
+inputs:
+  architecture:
+    description: "Target architecture (ppc64le, s390x)"
+    required: true
+  distro-version:
+    description: "Enterprise Linux major version the wheels are built on"
+    required: true
+  filename-suffix:
+    default: ''
+    description: "Requirements file variant: empty or -rh8"
+    required: false
+  skip-modules:
+    default: ''
+    description: "Space separated modules not built here, expected in the index"
+    required: false
+  only-modules:
+    default: ''
+    description: >
+      Space separated modules to build, all others are ignored. No
+      requirements file is generated or shared in this mode.
+    required: false
+
+runs:
+  using: "composite"
+  steps:
+    - name: Download generated requirements.txt
+      uses: actions/download-artifact@v8
+      with:
+        name: new_requirements${{ inputs.filename-suffix }}
+        path: ${{ github.workspace }}
+
+    - name: Setup container
+      uses: ./foundation/actions/linux/container/setup
+      with:
+        # TEMPORARY: re-testing the native s390x executor on this
+        # throwaway branch (force-qemu was added ~Feb 2026 to work
+        # around native s390x runners timing out for no apparent
+        # reason). Restore the force-qemu line above if that recurs.
+        architecture: ${{ inputs.architecture }}
+        distro: el
+        distro-version: ${{ inputs.distro-version }}
+        github-token: ${{ env.GITHUB_TOKEN }}
+        additional-options: >
+          --volume ${{ github.workspace }}:/home/runner/tpa
+
+    - name: Execute script in container
+      uses: ./foundation/actions/linux/container/execute
+      with:
+        # variables are set inline: the execute action does not pass the
+        # step env into the container
+        script: |
+          cd tpa
+          FILENAME_SUFFIX="${{ inputs.filename-suffix }}" \
+          SKIP_MODULES="${{ inputs.skip-modules }}" \
+          ONLY_MODULES="${{ inputs.only-modules }}" \
+            bash .github/workflows/requirements/check-build-dependencies.sh
+
+    # the container is left running on failure so the tmux step of the calling
+    # job (timeout-minutes is not allowed in composite actions) can use it
+    - name: Nuke container
+      uses: ./foundation/actions/linux/container/destroy
+
+    - name: Share generated arch specific requirement files
+      if: ${{ inputs.only-modules == '' }}
+      uses: actions/upload-artifact@v7
+      with:
+        name: requirements-${{ inputs.architecture }}${{ inputs.filename-suffix }}
+        path: ${{ github.workspace }}/packages/requirements-${{ inputs.architecture }}${{ inputs.filename-suffix }}.*
