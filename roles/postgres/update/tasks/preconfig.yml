@@ -20,7 +20,7 @@
 
     - name: Set updated versions
       action: set_fact
-      args: >
+      args: >-
         {{
           ('{"bdr_version_num": %s, "bdr_major_version": %s}' % (
             ansible_facts.bdr_version_num,

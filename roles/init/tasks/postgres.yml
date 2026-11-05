@@ -829,7 +829,7 @@
 
 - name: Derive a value for shared_buffers_mb
   action: set_fact
-  args: >
+  args: >-
     {{
       ('{"shared_buffers_mb": ' ~
         ("%d"|format((ansible_memtotal_mb*shared_buffers_ratio)|round)) ~
@@ -839,7 +839,7 @@
 
 - name: Derive a value for effective_cache_size_mb
   action: set_fact
-  args: >
+  args: >-
     {{
       ('{"effective_cache_size_mb": ' ~
         ("%d"|format((ansible_memtotal_mb*effective_cache_size_ratio)|round)) ~
@@ -860,14 +860,14 @@
 
 - name: Count the number of postgres instances
   action: set_fact
-  args: >
+  args: >-
     {{ ('{"num_postgres_instances": ' ~ (groups['role_postgres']|default([])|difference(groups['role_pem-server']|default([])))|default([])|count ~ '}')|from_json }}
 
 # This coerces the type of twice_postgres_instances to an int
 
 - name: Set convenience value for num_postgres_instances*2
   action: set_fact
-  args: >
+  args: >-
     {{ ('{"twice_postgres_instances": ' ~ num_postgres_instances*2 ~ '}')|from_json }}
 
 # Calculates minimum required replication slots and WAL senders.

@@ -76,7 +76,7 @@
     # configuration from the existing inventory.
 
     - action: add_host
-      args: >
+      args: >-
         {{
           downloader_instance
           |combine(_extra_args)
