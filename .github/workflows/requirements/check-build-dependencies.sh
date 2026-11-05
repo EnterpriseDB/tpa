@@ -58,8 +58,8 @@ function create_venv_and_prep_stuff {
     # prebuilt wheel for this architecture, so pip has to build them from
     # source. Building into $PIP_DEST (instead of a plain `pip install`)
     # means those wheels get picked up by check_any_wheel_created_and_upload
-    # and published too, so future runs can reuse them instead of rebuilding
-    # from source every time.
+    # and published too (when the index does not have them yet), so future
+    # runs can reuse them instead of rebuilding from source every time.
     $PIP wheel -w "$PIP_DEST" cloudsmith-cli \
         --extra-index-url=https://dl.cloudsmith.io/public/cloudsmith/cli/python/index/ \
         --extra-index-url="https://downloads.enterprisedb.com/$TPA_PIP_CS_API/build-dependencies/python/simple/"
@@ -78,12 +78,62 @@ function create_venv_and_prep_stuff {
     find "$PIP_DEST" -name '*.whl' ! -name "*_${DISTRO_ARCHITECTURE}.whl" -delete
 }
 
+# Succeeds if this exact wheel (name, version and tags) is already published in
+# the index. Pushing it again does not fail: Cloudsmith stores it as a
+# duplicate in error state.
+function wheel_in_index {
+    local file name url page status attempt
+    file="$(basename "$1")"
+    # PEP 503 normalised project name, from the first field of the filename
+    name="$(echo -n "${file%%-*}" | tr '[:upper:]' '[:lower:]' | sed -E 's/[-_.]+/-/g')"
+    url="https://downloads.enterprisedb.com/$TPA_PIP_CS_API/build-dependencies/python/simple/$name/"
+    page="$(mktemp)"
+
+    for attempt in 1 2 3 4 5; do
+        status="$(curl -s -o "$page" -w '%{http_code}' "$url")" || status=000
+        case "$status" in
+            200)
+                # the page lists every version of the project, so match the
+                # whole filename as it appears in a link, not a substring
+                if grep -qF ">$file<" "$page" ||
+                   grep -qF "/$file#" "$page" ||
+                   grep -qF "/$file\"" "$page"; then
+                    rm -f "$page"
+                    return 0
+                fi
+                rm -f "$page"
+                return 1
+                ;;
+            404)
+                # project not published yet
+                rm -f "$page"
+                return 1
+                ;;
+        esac
+        sleep $((attempt * 5))
+    done
+
+    # do not guess: a wrong answer here creates a duplicate package
+    rm -f "$page"
+    echo "ERROR: could not query the index for $name (last status $status)" >&2
+    exit 1
+}
+
 function check_any_wheel_created_and_upload {
-    # upload any new wheel we generated
-    find $PIP_DEST -name \*.whl -print -exec \
-	    $VENV/bin/cloudsmith push python --error-retry-max 5 \
+    # upload the wheels missing from the index. $PIP_DEST also holds wheels pip
+    # only downloaded from our index, those must not be pushed again.
+    local wheel
+    while IFS= read -r wheel; do
+        if wheel_in_index "$wheel"; then
+            echo "Skipping $wheel, already in the index"
+            continue
+        fi
+        echo "$wheel"
+        $VENV/bin/cloudsmith push python --error-retry-max 5 \
             --api-key "$CLOUDSMITH_BUILD_DEPENDENCIES_API_KEY" -v \
-            enterprisedb/build-dependencies {} \;
+            enterprisedb/build-dependencies "$wheel" ||
+            echo "WARNING: push of $wheel failed"
+    done < <(find "$PIP_DEST" -name '*.whl' | sort)
 }
 
 function generate_new_requirements_file {
