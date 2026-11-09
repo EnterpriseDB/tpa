@@ -183,6 +183,11 @@ configurations:
   - VPC peering must be setup manually before `tpaexec deploy`. We recommand
   creating VPCs and required VPC peerings before running `tpaexec configure`
   and using `vpc-id` in config.yml. See [VPC](#vpc-required) for more informations.
+  - The routes that send traffic to the peering connection must be declared
+  in `ec2_vpc_routes` (a top-level setting in config.yml), otherwise
+  `tpaexec provision` removes them from the
+  route table that TPA creates. See [Route tables](#route-tables-optional)
+  for more informations.
 
 ### VPC (required)
 
@@ -300,6 +305,100 @@ For more fine-grained control, you can set:
       eu-west-1: yes
       eu-central-1: yes
       us-east-1: no
+
+### Route tables (optional)
+
+When `ec2_instance_reachability` is `public` (the default), we create a route
+table in every region and associate it with the cluster's subnets. By default
+it contains a single route that sends `0.0.0.0/0` to the VPC's internet
+gateway.
+
+Every `tpaexec provision` makes the route table match the routes that TPA
+expects, and removes any other route. A route that you add to this table by
+hand, for example to a VPC peering connection, does not survive the next
+`tpaexec provision`. To keep such a route, declare it in `ec2_vpc_routes`.
+
+`ec2_vpc_routes` is a top-level setting in config.yml, like `ec2_vpc` and
+`cluster_rules`. Define it only once. Under it, each key is the name of a region
+that the cluster uses, and its value is the list of routes for that region's
+route table:
+
+```yaml
+# config.yml (top level, next to ec2_vpc)
+ec2_instance_reachability: public
+ec2_vpc:
+  eu-west-1:
+    filters:
+      vpc-id: vpc-0123456789abcdef0
+  us-east-1:
+    filters:
+      vpc-id: vpc-0fedcba9876543210
+
+ec2_vpc_routes:
+  eu-west-1:                                    # region name
+    - dest: 10.34.0.0/16                        # CIDR of the VPC in us-east-1
+      vpc_peering_connection_id: pcx-0123456789abcdef0
+  us-east-1:                                    # region name
+    - dest: 10.33.0.0/16                        # CIDR of the VPC in eu-west-1
+      vpc_peering_connection_id: pcx-0123456789abcdef0
+```
+
+The routes in `ec2_vpc_routes` are added to the default route. A region that
+is not listed keeps only the default route.
+
+If every region needs the same routes, set `ec2_vpc_routes` to a list instead
+of a map from region to list:
+
+```yaml
+# config.yml (top level)
+ec2_vpc_routes:                                 # a list: applies to every region
+  - dest: 192.0.2.0/24
+    vpc_peering_connection_id: pcx-0123456789abcdef0
+```
+
+Each entry is passed as it is to the `routes` parameter of the
+[`amazon.aws.ec2_vpc_route_table`](https://docs.ansible.com/ansible/latest/collections/amazon/aws/ec2_vpc_route_table_module.html)
+module, so you can add any route that the module supports. Every entry must
+have a `dest`, which is an IPv4 or IPv6 CIDR block, and one target:
+`gateway_id`, `instance_id`, `network_interface_id`, `transit_gateway_id` or
+`vpc_peering_connection_id`. Use `gateway_id: igw` for the VPC's internet
+gateway. `gateway_id` also accepts the ID of a NAT gateway (`nat-...`) or of a
+transit gateway (`tgw-...`).
+
+To take full control of the routes, and not add the default route, also set
+`ec2_vpc_routes_replace_defaults`. It is a top-level setting in config.yml, at
+the same level as `ec2_vpc_routes`.
+
+The route table then contains only the routes in `ec2_vpc_routes`. TPA does not
+add the internet gateway route, so include it if the instances need it:
+
+```yaml
+# config.yml (top level, next to ec2_vpc_routes)
+ec2_vpc_routes_replace_defaults: yes
+ec2_vpc_routes:
+  eu-west-1:                                    # region name
+    - dest: 0.0.0.0/0
+      gateway_id: igw                           # the internet gateway route
+    - dest: 10.34.0.0/16
+      vpc_peering_connection_id: pcx-0123456789abcdef0
+```
+
+A region that is not listed then has no routes except the one for the VPC
+itself. Instances in that region lose internet access, unless you list a route
+for it.
+
+Notes:
+
+- These settings apply only to the route table that we create, which is when
+  `ec2_instance_reachability` is `public`. If you set them with `private`,
+  `tpaexec provision` stops with an error. With `private`, subnets use the
+  main route table of the VPC, and we never change it.
+- The `vpc-id` setting in [`ec2_vpc`](#vpc-required) does not change this. We
+  create the route table, and manage its routes, in a VPC that already exists
+  in the same way.
+- If you use `tpaexec provision --cached`, a change to these settings is
+  applied. Keep in mind that `--cached` does not check the resources in AWS
+  against its cache, so use it only for development.
 
 ### SSH keys (optional)
 
