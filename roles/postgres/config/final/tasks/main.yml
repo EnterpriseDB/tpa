@@ -143,6 +143,36 @@
     pgaa_pos: "{{ postgres_extensions.index('pgaa') }}"
     pgfs_pos: "{{ postgres_extensions.index('pgfs') }}"
 
+# CREATE EXTENSION without a SCHEMA clause installs a relocatable
+# extension into the first schema on the session's search_path that
+# exists. If the server's search_path names no existing schema (e.g.,
+# search_path = "$user" when no schema is named after the login user,
+# as with the EPAS "enterprisedb" superuser, which has no schema of that
+# name in postgres or template1), there is nowhere to create anything
+# and the command fails with "no schema has been selected to create in".
+#
+# current_schema() is NULL in exactly that case, so we ask each database
+# for it, using an ordinary session that sees the same search_path (from
+# postgresql.conf, ALTER DATABASE, ALTER ROLE) that the extension tasks
+# below will see. Databases where it is not NULL are left alone: the
+# extension tasks run exactly as they would without this check. Only
+# where there is no usable schema do we give the extension session a
+# search_path of "public". We do not use the schema: parameter for this
+# because extensions that install into a fixed schema of their own (bdr
+# into pg_catalog, pglogical into pglogical) can't be created in a
+# different one, whereas a session search_path does not affect them.
+
+- name: Check for a usable creation schema in postgres and template1
+  postgresql_query:
+    conninfo: "{{ dsn|dbname(item) }}"
+    query: SELECT current_schema() IS NULL AS no_schema
+  loop: [postgres, template1]
+  register: _schema_check_default
+  changed_when: false
+  check_mode: no
+  become_user: "{{ postgres_user }}"
+  become: yes
+
 - name: Install default Postgres extensions
   postgresql_ext:
     port: "{{ postgres_port }}"
@@ -150,6 +180,9 @@
     state: present
     db: "{{ item.0 }}"
     name: "{{ item.1 }}"
+    connect_params: >-
+      {{ {'options': '-c search_path=public'}
+         if item.0 in _no_schema_dbs else omit }}
   with_nested:
     - [postgres, template1]
     - "{{ postgres_extensions }}"
@@ -158,6 +191,10 @@
       {{ 'bdr' in role
          and item.0 == 'template1'
          and item.1 in own_schema_extensions|default({}) }}
+    _no_schema_dbs: >-
+      {{ _schema_check_default.results
+         |selectattr('results.0.no_schema')
+         |map(attribute='item')|list }}
   become_user: "{{ postgres_user }}"
   become: yes
   when:
@@ -213,6 +250,29 @@
   become_user: "{{ postgres_user }}"
   become: yes
 
+# The same check as for postgres and template1 above, for each database
+# in postgres_databases that will have extensions created in it. These
+# databases are checked separately because per-database settings
+# (ALTER DATABASE ... SET search_path) and the existence of a schema
+# named after the login user can differ from database to database.
+
+- name: Check for a usable creation schema in each database
+  postgresql_query:
+    conninfo: "{{ dsn|dbname(item.name) }}"
+    query: SELECT current_schema() IS NULL AS no_schema
+  loop: "{{ postgres_databases|default([]) }}"
+  loop_control:
+    label: >-
+      {{ item.name }}
+  register: _schema_check_dbs
+  changed_when: false
+  check_mode: no
+  become_user: "{{ postgres_user }}"
+  become: yes
+  when:
+    - item.state|default('present') == 'present'
+    - item.extensions|default([]) is not empty
+
 # We make this exception to ensure that pgfs is installed before pgaa in per-database extensions.
 - name: Ensure pgfs is installed before pgaa in per-database extensions
   postgresql_ext:
@@ -221,6 +281,9 @@
     db: "{{ item.name }}"
     name: pgfs
     state: present
+    connect_params: >-
+      {{ {'options': '-c search_path=public'}
+         if item.name in _no_schema_user_dbs else omit }}
   loop: "{{ postgres_databases|default([]) }}"
   loop_control:
     label: >-
@@ -232,6 +295,11 @@
   vars:
     p_and_f: ['pgfs', 'pgaa']
     _ext_names: "{{ item.extensions|default([])|map(attribute='name')|list|flatten }}"
+    _no_schema_user_dbs: >-
+      {{ _schema_check_dbs.results
+         |rejectattr('skipped', 'defined')
+         |selectattr('results.0.no_schema')
+         |map(attribute='item.name')|list }}
 
 # Apart from the extensions we create in template1 (which are inherited
 # by every other database), each entry in postgres_databases can also
@@ -247,12 +315,23 @@
     schema: "{{ item.1.schema|default(omit) }}"
     cascade: "{{ item.1.cascade|default(omit) }}"
     session_role: "{{ item.1.session_role|default(omit) }}"
+    connect_params: >-
+      {{ {'options': '-c search_path=public'}
+         if item.1.schema is not defined
+            and item.0.name in _no_schema_user_dbs
+         else omit }}
   with_nested_dependents:
     - postgres_databases
     - item.0.get("extensions", [])|difference(db_format_modules|default([]))
   loop_control:
     label: >-
       {{ item.0.name }}/{{ item.1.name }}
+  vars:
+    _no_schema_user_dbs: >-
+      {{ _schema_check_dbs.results
+         |rejectattr('skipped', 'defined')
+         |selectattr('results.0.no_schema')
+         |map(attribute='item.name')|list }}
   become_user: "{{ postgres_user }}"
   become: yes
 
