@@ -171,12 +171,19 @@ a separate chain file.
 PEM supports collating servers and/or agents into **groups** and **clusters**.
 You can specify this grouping from TPA by setting the following instance variables.
 
+!!! Note These options cannot be changed by subsequent deploys
+The options described in this section are set when the given agent or server is first registered with PEM.
+TPA does not provide the facility to modify these options after they have been set, they must be managed from PEM itself.
+!!!
+
 On instances with the `pem-agent` role, but without `pem-server` role:
 
 - `monitoring_group` specifies the name of the group to which the Postgres server on this instance will be assigned. If not specified it defaults to the value of `pem_server_group`.
 - `monitoring_agent_group` specifies the name of the group to which the PEM agent on this instance will be assigned. If not specified it defaults to the value of `pem_agent_group`.
 - `monitoring_cluster` specifies the name of the cluster to which the Postgres server on this instance will be assigned. If not specified, no cluster will be assigned/created.
 - `monitoring_agent_cluster` specifies the name of the cluster to which the PEM agent on this instance will be assigned. If not specified, no cluster will be assigned/created.
+- `monitoring_profile_name` and `monitoring_profile_id` specify the name or ID of the PEM profile to apply to the Postgres server on this instance. The profile must already exist on the PEM server. If not specified, no profile option is passed.
+- `monitoring_agent_profile_name` and `monitoring_agent_profile_id` specify the name or ID of the PEM profile to apply to the PEM agent on this instance. The profile must already exist on the PEM server. If not specified, no profile option is passed.
 
 !!!Note
 PEM only permits a given cluster name to exist in a single group, so some combinations of these values are not viable.

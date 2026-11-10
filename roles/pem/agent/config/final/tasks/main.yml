@@ -103,6 +103,12 @@
       {% if monitoring_agent_cluster is defined and 'pem-server' not in role %} 
       --cluster-name "{{ monitoring_agent_cluster }}" \ 
       {% endif %}
+      {% if monitoring_agent_profile_name is defined %}
+      --profile-name "{{ monitoring_agent_profile_name }}" \
+      {% endif %}
+      {% if monitoring_agent_profile_id is defined %}
+      --profile-id "{{ monitoring_agent_profile_id }}" \
+      {% endif %}
       {% for option in registration_options  %} {{ option }} {% endfor %}
   args:
     creates: "{{ pem_agent_config_path }}"
