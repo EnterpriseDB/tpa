@@ -5,7 +5,7 @@ description: Configuring a PGD-Always-ON cluster with TPA.
 # PGD-Always-ON
 
 !!! Note
-This architecture is for [EDB Postgres® AI Distributed](https://www.enterprisedb.com/docs/pgd/latest/) (PGD) 5 only. 
+This architecture is for [EDB Postgres® AI Distributed](https://www.enterprisedb.com/docs/pgd/5.9/) (PGD) 5 only. 
 If you require PGD 4 or 3.7 please use [BDR-Always-ON](architecture-BDR-Always-ON.md).
 
 PGD 5 in an Always-ON configuration,

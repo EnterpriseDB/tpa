@@ -4,7 +4,7 @@ description: Configuring a BDR-Always-ON cluster with TPA.
 
 # BDR-Always-ON
 
-[EDB Postgres® AI Distributed](https://www.enterprisedb.com/docs/pgd/latest/) (PGD) 3.7 or 4 in an Always-ON
+[EDB Postgres® AI Distributed](https://www.enterprisedb.com/docs/pgd/4/) (PGD) 3.7 or 4 in an Always-ON
 configuration, suitable for use in test and production.
 
 This architecture requires an EDB subscription. 
