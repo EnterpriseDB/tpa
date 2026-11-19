@@ -354,7 +354,7 @@ When deploy runs on an existing cluster that already has packages
 installed ansible may be unable to match the full package version.
 For example, if the value for `bdr_package_version` was set to `3.6*`
 then ansible would not be able to match this to an installed version of
-PGD, it would assume no package is installed, and it would attempt to
+[EDB Postgres® AI Distributed](https://www.enterprisedb.com/docs/pgd/latest/) (PGD), it would assume no package is installed, and it would attempt to
 install the latest version available of the package with the same name
 in the configured repository, e.g. 3.7.
 

@@ -92,7 +92,8 @@ Restart=on-failure
 WantedBy=multi-user.target
 ```
 
-## repmgr on PGD instances
+## repmgr on EDB Postgres® AI Distributed instances
+
 
 On PGD instances, `repmgr_failover` will be set to `manual` by default.
 

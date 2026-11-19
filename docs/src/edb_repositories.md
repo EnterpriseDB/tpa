@@ -30,7 +30,7 @@ cluster_vars:
 ```
 
 This example will install the 'enterprise' subscription repository as 
-well as 'postgres_distributed' giving access to EPAS and PGD products.
+well as 'postgres_distributed' giving access to EPAS and [EDB Postgres® AI Distributed](https://www.enterprisedb.com/docs/pgd/latest/) (PGD) products.
 On Debian or Ubuntu systems, it will use the APT repository and on
 RedHat or SLES systems, it will use the rpm repositories, through the yum
 or zypper frontends respectively.

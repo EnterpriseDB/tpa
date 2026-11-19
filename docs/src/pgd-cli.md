@@ -1,5 +1,5 @@
 ---
-description: Incorporating pgd-cli into your TPA deployed BDR 4/PGD 5 cluster.
+description: Incorporating pgd-cli into your TPA deployed EDB Postgres® AI Distributed 4 or 5 cluster.
 ---
 # pgd-cli
 
@@ -10,7 +10,7 @@ By default, TPA installs the latest available version of `pgd-cli`.
 !!! Note Only pgd-cli v1 packages are supported for BDR-Always-ON architectures
 
 TPA only installs `pgd-cli` in BDR-Always-ON clusters if `pgdcli` is explicitly
-added to the `role` list of a BDR node.
+added to the `role` list of an [EDB Postgres® AI Distributed](https://www.enterprisedb.com/docs/pgd/latest/) (PGD) node.
 !!!
 
 The version of the `pgd-cli` package that is installed can be specified

@@ -102,8 +102,9 @@ In general, the reconciliation process involves modifying `config.yml`
 such that it describes the current state of the cluster and then running
 `tpaexec deploy`.
 
-### Example: parting a PGD node
-Deploy a minimal PGD cluster using the bare architecture and a configure
+### Example: parting a node
+
+Deploy a minimal [EDB Postgres® AI Distributed](https://www.enterprisedb.com/docs/pgd/latest/) (PGD) cluster using the bare architecture and a configure
 command such as:
 
 ```shell
@@ -266,7 +267,7 @@ To reconcile `config.yml` with the cluster's new state:
    ```
 
    For PGD clusters, also update `bdr_version` and
-   `bdr_package_version` if BDR was upgraded as part of the same
+   `bdr_package_version` if PGD was upgraded as part of the same
    procedure.
 
 2. Re-run `tpaexec provision` so the new versions are written into

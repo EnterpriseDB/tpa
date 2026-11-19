@@ -115,7 +115,7 @@ exact value directly, e.g., `effective_cache_size: "8GB"`.
 
 By default, TPA calculates `max_replication_slots` and
 `max_wal_senders` from the number of Postgres instances in the
-cluster (accounting for `bdr.writers_per_subscription` on BDR/PGD
+cluster (accounting for `bdr.writers_per_subscription` on [EDB Postgres® AI Distributed](https://www.enterprisedb.com/docs/pgd/latest/) (PGD)
 clusters, since Parallel Apply requires an extra replication origin
 per writer; with PGD 6, one more per subscription for the fast-track
 writer, as reported by `bdr.get_min_required_settings()`). You can

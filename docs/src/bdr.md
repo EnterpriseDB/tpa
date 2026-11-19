@@ -1,11 +1,10 @@
 ---
-description: How to configure and deploy EDB Postgres Distributed (PGD) with TPA.
+description: How to configure and deploy EDB Postgres® AI Distributed (PGD) with TPA.
 ---
 
-# EDB Postgres Distributed configuration
+# EDB Postgres® AI Distributed configuration
 
-TPA can install and configure EDB Postgres Distributed (PGD), formerly
-known as BDR (Bi-directional replication) versions 3.7, 4.x, 5.x. and
+TPA can install and configure PGD versions 3.7, 4.x, 5.x. and
 6.x.
 
 Access to PGD packages is through EDB's package repositories only.

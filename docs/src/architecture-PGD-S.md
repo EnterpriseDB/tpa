@@ -11,11 +11,11 @@ deployments should use [PGD-X](architecture-PGD-X/) instead.
 !!!
 
 !!!Note
-This architecture is for Postgres Distributed 6 only.
+This architecture is for [EDB Postgres® AI Distributed](https://www.enterprisedb.com/docs/pgd/latest/) (PGD) 6 only.
 If you require PGD 5 please use [PGD-Always-ON](architecture-PGD-Always-ON/).
 !!!
 
-EDB Postgres Distributed 6 in a PGD Essential (PGD-S) configuration
+PGD 6 in a PGD Essential (PGD-S) configuration
 suitable for use in test and production.
 
 This architecture requires an EDB subscription.
@@ -85,7 +85,7 @@ nodes, controlled by the `--add-subscriber-only-nodes` parameter. These
 are always in the primary location.
 
 You may optionally specify `--bdr-database dbname` to set the name of
-the database with BDR enabled (default: bdrdb).
+the database with PGD enabled (default: bdrdb).
 
 
 You may also specify any of the options described by

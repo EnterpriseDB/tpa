@@ -60,7 +60,7 @@ cluster.
 ## Changing a cluster from PGD-Proxy to Connection Manager in PGD-Always-ON
 
 -   `--enable-connection-manager(required)`
-    The option to allow migration from PGD-Proxy on a PGD 5.9+ cluster to
+    The option to allow migration from PGD-Proxy on an [EDB Postgres® AI Distributed](https://www.enterprisedb.com/docs/pgd/latest/) (PGD) 5.9+ cluster to
     the new builtin Connection Manager.
 
 ## Changing a cluster from 2q to EDB repositories

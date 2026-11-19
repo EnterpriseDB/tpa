@@ -39,7 +39,7 @@ postgres_hba_settings:
   - hostssl replication replication 192.168.58.13/32 md5
 ```
 
-## PGD clusters deployed with TPA 23.34 or earlier have primary_slot_name set preventing bdr_init_physical from working (TPA-1229)
+## EDB Postgres® AI Distributed clusters deployed with TPA 23.34 or earlier have primary_slot_name set preventing bdr_init_physical from working (TPA-1229)
 
 ### Details
 TPA 23.35 resolved an issue where a replication slot name intended for use with EFM would be incorrectly set as the `primary_slot_name` on PGD clusters.

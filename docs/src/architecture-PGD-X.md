@@ -5,11 +5,11 @@ description: Configuring a PGD-X cluster with TPA.
 # PGD-X
 
 !!!Note
-This architecture is for Postgres Distributed 6 only.
+This architecture is for [EDB Postgres® AI Distributed](https://www.enterprisedb.com/docs/pgd/latest/) (PGD) 6 only.
 If you require PGD 5 please use [PGD-Always-ON](architecture-PGD-Always-ON/).
 !!!
 
-EDB Postgres Distributed 6 in a PGD Expanded (PGD-X) configuration
+PGD 6 in a PGD Expanded (PGD-X) configuration
 suitable for use in test and production.
 
 This architecture requires an EDB subscription.
@@ -116,7 +116,7 @@ routing will make every Connection Manager route to a single write leader, elect
 amongst all available data nodes across all locations.
 
 You may optionally specify `--bdr-database dbname` to set the name of
-the database with BDR enabled (default: bdrdb).
+the database with PGD enabled (default: bdrdb).
 
 You may optionally specify `--enable-camo` to set two data nodes in
 each region as CAMO partners.
@@ -137,7 +137,7 @@ for read-write and read-only connections, either with the
 `config.yml` afterwards. The two ports must differ from each other and
 from the Postgres port (`postgres_port`) for the cluster.
 
-Connection Manager reads these settings from whichever BDR group has
+Connection Manager reads these settings from whichever PGD group has
 routing enabled, so you must define them under the `options` for that
 group:
 

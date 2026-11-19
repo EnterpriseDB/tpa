@@ -117,7 +117,7 @@ You can use this hook, for example, to perform any customizations to the HARP
 proxy that are not provided by the built-in interface of TPA.
 
 Please note that this hook will be run in any node that installs HARP packages,
-including PGD nodes.
+including [EDB Postgres® AI Distributed](https://www.enterprisedb.com/docs/pgd/latest/) (PGD) nodes.
 
 ### pgd-proxy-config
 

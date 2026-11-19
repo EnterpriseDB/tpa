@@ -111,7 +111,7 @@ the version of Postgres you selected, along with various extensions,
 according to the architecture's needs:
 
 * [Install Postgres and Postgres-related packages](postgres_installation_method_pkg.md)
-  (e.g., pglogical, BDR, etc.)
+  (e.g., pglogical, EDB Postgres® AI Distributed (PGD), etc.)
 
 * [Build and install Postgres and extensions from source](postgres_installation_method_src.md)
   (for development and testing)
@@ -186,7 +186,7 @@ You can use the
 to execute tasks after the post-startup Postgres configuration has been
 completed (e.g., to perform SQL queries to create objects or load data).
 
-* [Configure BDR](bdr.md)
+* [Configure PGD](bdr.md)
 
 You can use the
 [post-deploy hook](tpaexec-hooks.md#post-deploy)

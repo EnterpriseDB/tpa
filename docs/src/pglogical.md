@@ -102,7 +102,7 @@ responsibility to specify a meaningful set of publications and
 subscriptions.
 
 TPA will configure pglogical after creating users, extensions, and
-databases, but before any PGD configuration. You can set
+databases, but before any [EDB Postgres® AI Distributed](https://www.enterprisedb.com/docs/pgd/latest/) (PGD) configuration. You can set
 [`postgres_users`](postgres_users.md) and
 [`postgres_databases`](postgres_databases.md) to create databases
 for replication, and use the
