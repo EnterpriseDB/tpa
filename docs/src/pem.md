@@ -105,7 +105,8 @@ If this list is empty, no extensions will be automatically included.
 
 By default, the PEM server creates a self-signed certificate pair,
 `server-pem.crt` and `server-pem.key` and configures the webserver to use them
-for HTTPS access.
+for HTTPS access. TPA keeps the private key, whether generated or
+user-provided, owned by root with mode 0600.
 
 The size of `server-pem.key` can be modified adding the variable `pem_rsa_key_size`
 to the `cluster_vars` section:
@@ -147,7 +148,12 @@ with the respective file names as values for the `vars:` under the pem server
 instance or `cluster_vars` in the cluster config file.
 
 TPA will handle copying these files over to the pem server instance and
-configure the webserver accordingly.
+configure the webserver accordingly. The files are copied on every
+`tpaexec deploy`, so to renew the certificate, replace the files under
+`ssl/pemserver` and deploy again; the web server is restarted when they
+change. The certificate file must contain the server certificate followed
+by any intermediate CA certificates, because the web server is not given
+a separate chain file.
 
 ```yaml
 - Name: my-pem-server

@@ -20,7 +20,7 @@ log_destination: "{{ log_destination }}"
 syslog_facility: "{{ syslog_facility|default('LOCAL6') }}"
 syslog_ident: "{{ syslog_ident|default('postgres') }}"
 
-log_timezone: 'UTC'
+log_timezone: "{{ log_timezone|default('UTC') }}"
 log_checkpoints: 'on'
 log_connections: "{{ log_connections|default('off') }}"
 log_disconnections: "{{ log_disconnections|default('off') }}"
