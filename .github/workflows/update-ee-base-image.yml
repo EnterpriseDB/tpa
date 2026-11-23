@@ -8,7 +8,7 @@
 # a test build (maturity "testing") of the RHEL EE image on the PR branch.
 # The alpine and echo EE images use floating tags and need no update.
 
-name: Refresh EE base image
+name: Update EE Base Image
 
 on:
   schedule:
@@ -53,7 +53,7 @@ jobs:
 
             ## What this is
 
-            Created by `.github/workflows/refresh_ee_base_image.yml`
+            Created by `.github/workflows/update-ee-base-image.yml`
             (Jira: TPA-1539). The workflow found a newer
             `registry.redhat.io/ubi9/python-312` image and changed the pin in
             `tpa-ee/aap24/rhel/execution-environment.yml`.
@@ -66,7 +66,7 @@ jobs:
           commit-message: |
             Update the RHEL EE base image to the newest release
 
-            Automated update by .github/workflows/refresh_ee_base_image.yml.
+            Automated update by .github/workflows/update-ee-base-image.yml.
 
             References: TPA-1539
 

@@ -7,7 +7,7 @@ reg.echohq.com/python:3.12-slim base images depending on your needs.
 
 - rhel9 base image is a RedHat generated image including python 3.12.
   Its tag is pinned in `rhel/execution-environment.yml`. The weekly workflow
-  `.github/workflows/refresh_ee_base_image.yml` opens a draft PR when a newer image exists.
+  `.github/workflows/update-ee-base-image.yml` opens a draft PR when a newer image exists.
 
 - python3.12-alpine image is lightweight, minimalist and benefits from alpine's focus on security and docker oriented environment.
 
