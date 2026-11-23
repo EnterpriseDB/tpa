@@ -3,8 +3,8 @@
 
 # Update the pinned RHEL base image of the TPA execution environment.
 #
-# Reads the labels of the newest ubi9/python-312 image on registry.redhat.io,
-# builds the "<version>-<release>" tag from them, and rewrites the pin in
+# Lists the tags of ubi9/python-312 on registry.redhat.io, takes the newest
+# "<version>-<release>" tag, and rewrites the pin in
 # tpa-ee/aap24/rhel/execution-environment.yml when the tag is different.
 # The caller must be logged in to registry.redhat.io.
 #
@@ -21,13 +21,16 @@ if [[ -z $current ]]; then
     exit 1
 fi
 
-labels=$(skopeo inspect --config "docker://${repo}:latest" |
-    jq -r '.config.Labels | "\(.version)-\(.release)"')
-if [[ ! $labels =~ ^[0-9]+\.[0-9]+-[0-9]+$ ]]; then
-    echo "::error::Unexpected version-release value: ${labels}" >&2
+# Tags look like "9.8-1781023618". The image labels do not carry the minor
+# version, so pick the newest tag of that form from the tag list.
+latest=$(skopeo list-tags "docker://${repo}" |
+    jq -r '.Tags[]' |
+    grep -E '^[0-9]+\.[0-9]+-[0-9]+$' |
+    sort -V | tail -n 1)
+if [[ -z $latest ]]; then
+    echo "::error::No <version>-<release> tag found for ${repo}" >&2
     exit 1
 fi
-latest=$labels
 
 echo "current: ${current}"
 echo "latest:  ${latest}"
