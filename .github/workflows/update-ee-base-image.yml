@@ -106,9 +106,13 @@ jobs:
           fi
           echo "EE test build: $run_url"
 
-          body=$(gh pr view "$PR_NUMBER" --json body --jq .body)
-          gh pr edit "$PR_NUMBER" --body "${body}
+          # Use the REST API: "gh pr view/edit" need GraphQL scopes that the
+          # token does not have.
+          body=$(gh api "repos/${GH_REPO}/pulls/${PR_NUMBER}" --jq .body)
+          gh api -X PATCH "repos/${GH_REPO}/pulls/${PR_NUMBER}" \
+            -f body="${body}
 
           ## Test build
 
-          EE test build (maturity \`testing\`, RHEL image): ${run_url}"
+          EE test build (maturity \`testing\`, RHEL image): ${run_url}" \
+            --jq .html_url
