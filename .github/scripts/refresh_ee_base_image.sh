@@ -23,15 +23,18 @@ fi
 
 # Tags look like "9.8-1781023618". The image labels do not carry the minor
 # version, so pick the newest tag of that form from the tag list.
-latest=$(skopeo list-tags "docker://${repo}" |
+tags=$(skopeo list-tags "docker://${repo}" |
     jq -r '.Tags[]' |
-    grep -E '^[0-9]+\.[0-9]+-[0-9]+$' |
-    sort -V | tail -n 1)
+    { grep -E '^[0-9]+\.[0-9]+-[0-9]+$' || true; } |
+    sort -V)
+latest=$(tail -n 1 <<<"$tags")
 if [[ -z $latest ]]; then
     echo "::error::No <version>-<release> tag found for ${repo}" >&2
     exit 1
 fi
 
+echo "Newest <version>-<release> tags in the registry (oldest first):"
+tail -n 5 <<<"$tags" | sed 's/^/  /'
 echo "current: ${current}"
 echo "latest:  ${latest}"
 
