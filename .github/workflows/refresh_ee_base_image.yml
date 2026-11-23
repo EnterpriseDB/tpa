@@ -1,0 +1,114 @@
+# © Copyright EnterpriseDB UK Limited 2015-2026 - All rights reserved.
+
+# Refresh the pinned RHEL base image of the TPA execution environment.
+#
+# Runs weekly (Mondays 04:43 UTC) and on demand. Looks up the newest
+# ubi9/python-312 image on registry.redhat.io and opens a draft PR when the
+# pin in tpa-ee/aap24/rhel/execution-environment.yml is older. It then starts
+# a test build (maturity "testing") of the RHEL EE image on the PR branch.
+# The alpine and echo EE images use floating tags and need no update.
+
+name: Refresh EE base image
+
+on:
+  schedule:
+    - cron: '43 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  refresh:
+    name: Refresh the RHEL EE base image and open PR if needed
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout source repository
+        uses: actions/checkout@v7
+
+      - name: Login to RedHat Container Registry
+        uses: docker/login-action@v4
+        with:
+          registry: registry.redhat.io
+          username: ${{ secrets.RH_TPA_USERNAME }}
+          password: ${{ secrets.RH_TPA_TOKEN }}
+
+      - name: Refresh base image pin
+        id: refresh
+        run: .github/scripts/refresh_ee_base_image.sh
+
+      - name: Open draft PR
+        id: open-draft-pr
+        uses: peter-evans/create-pull-request@v8
+        with:
+          token: ${{ secrets.GH_SLONIK }}
+          branch: bot/refresh-ee-base-image
+          base: main
+          title: Update the RHEL EE base image to the newest release
+          body: |
+            Automated update of the pinned RHEL base image of the TPA
+            execution environment.
+
+            ## What this is
+
+            Created by `.github/workflows/refresh_ee_base_image.yml`
+            (Jira: TPA-1539). The workflow found a newer
+            `registry.redhat.io/ubi9/python-312` image and changed the pin in
+            `tpa-ee/aap24/rhel/execution-environment.yml`.
+
+            A test build of the RHEL EE image (maturity `testing`) starts on
+            this branch. No image is scanned or published. Check that the
+            build passes before you merge.
+          draft: true
+          delete-branch: true
+          commit-message: |
+            Update the RHEL EE base image to the newest release
+
+            Automated update by .github/workflows/refresh_ee_base_image.yml.
+
+            References: TPA-1539
+
+      - name: Trigger EE test build on the updated base image
+        if: steps.open-draft-pr.outputs.pull-request-operation != 'none'
+        env:
+          GH_TOKEN: ${{ secrets.GH_SLONIK }}
+          GH_REPO: ${{ github.repository }}
+          BRANCH: ${{ steps.open-draft-pr.outputs.pull-request-branch }}
+          PR_NUMBER: ${{ steps.open-draft-pr.outputs.pull-request-number }}
+        run: |
+          started=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          gh workflow run ee-build-publish-to-cs.yml \
+            --ref "$BRANCH" \
+            -f tag=test \
+            -f environment_file=execution-environment.yml \
+            -f "ee_images_list=['rhel']" \
+            -f maturity=testing
+
+          # "gh workflow run" does not return the run. Find the run that
+          # started after the dispatch on the PR branch (wait up to 2 minutes).
+          run_url=
+          for _ in $(seq 1 24); do
+            sleep 5
+            run_url=$(gh run list \
+              --workflow ee-build-publish-to-cs.yml \
+              --branch "$BRANCH" \
+              --event workflow_dispatch \
+              --json url,createdAt \
+              --jq "[.[] | select(.createdAt >= \"$started\")] | sort_by(.createdAt) | last | .url // empty")
+            [[ -n $run_url ]] && break
+          done
+
+          if [[ -z $run_url ]]; then
+            echo "::warning::The EE test build run was not found. The PR has no link to it."
+            exit 0
+          fi
+          echo "EE test build: $run_url"
+
+          body=$(gh pr view "$PR_NUMBER" --json body --jq .body)
+          gh pr edit "$PR_NUMBER" --body "${body}
+
+          ## Test build
+
+          EE test build (maturity \`testing\`, RHEL image): ${run_url}"
