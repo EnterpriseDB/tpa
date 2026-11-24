@@ -43,7 +43,9 @@ on:
 jobs:
   security-scan:
     name: Security Scan
-    if: ${{ github.actor != 'dependabot[bot]' }}
+    # Runs only in tpa-internal. The public tpa repo is a release mirror of this one, with no
+    # CI secrets, so after a sync the job shows as skipped there instead of failing.
+    if: ${{ github.repository == 'EnterpriseDB/tpa-internal' && github.actor != 'dependabot[bot]' }}
     permissions:
       id-token: write
       contents: read
