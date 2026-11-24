@@ -15,8 +15,6 @@ on:
     branches:
       - "**"
   merge_group:   # merge queue runs: the scan jobs report as skipped, which passes required checks
-  schedule:
-    - cron: "0 3 * * *"   # kept from the old workflow
   workflow_dispatch:
     inputs:
       release-phase:
