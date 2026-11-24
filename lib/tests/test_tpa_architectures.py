@@ -502,6 +502,25 @@ class TestPGDXArchitecture:
         finally:
             cleanup(CONFIG_PATH["PGDX"])
 
+    def test_pgdx_rejects_postgres_19(self):
+        """Postgres 19 is accepted by the option parser (it is in
+        POSTGRESQL_SUPPORTED_VERSIONS) but PGD-X has no (19, <bdr>) entry in
+        supported_versions(), so configure must stop with the standard
+        "not supported" error rather than silently producing a cluster
+        for a Postgres/PGD combination that does not exist."""
+        from tpa.exceptions import PGDArchitectureError
+
+        cleanup(CONFIG_PATH["PGDX"])
+        argv = self.MINIMUM_PGDX_ARGV + ["--postgresql", "19"]
+
+        try:
+            with pytest.raises(
+                PGDArchitectureError, match="Postgres 19 with BDR .* is not supported"
+            ):
+                ConfiguredCluster(PGDX, argv, CONFIG_PATH["PGDX"])
+        finally:
+            cleanup(CONFIG_PATH["PGDX"])
+
     @pytest.mark.parametrize(
         "argv, expected_repos",
         [
@@ -830,6 +849,15 @@ class TestPGDCommon:
             assert (
                 version in supported
             ), f"Expected {version} to be in supported versions"
+
+    def test_postgresql_supported_versions_includes_19(self):
+        """The configure option parsers take their --postgres-version
+        choices from this constant, so 19 must be listed for
+        `--postgresql 19`, `--epas 19`, `--edbpge 19`, `--pgextended 19`
+        and `--postgres-version 19` to be accepted."""
+        from tpa import constants
+
+        assert "19" in constants.POSTGRESQL_SUPPORTED_VERSIONS
 
     @pytest.mark.parametrize("postgres_version", ["13", "14", "16", "18"])
     def test_pgds_construction_raises_regardless_of_postgres_version(
