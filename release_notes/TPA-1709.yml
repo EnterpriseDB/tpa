@@ -1,0 +1,12 @@
+- summary: Add support for Postgres 19 in tpaexec configure
+  description: |
+    `tpaexec configure` now accepts 19 as a Postgres version for all
+    flavours, through `--postgres-version 19` or the flavour options such
+    as `--postgresql 19`, `--epas 19`, `--edbpge 19` and `--pgextended 19`.
+
+    Postgres 19 is available for architectures that do not use BDR/PGD,
+    such as M1. The BDR and PGD architectures do not support Postgres
+    19, and configure stops with an error if it is requested for them.
+  type: minor_change
+  jira_tickets:
+  - TPA-1709
