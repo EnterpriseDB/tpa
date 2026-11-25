@@ -44,6 +44,7 @@ on:
         - 16
         - 17
         - 18
+        - 19
       skip_rh10:
         description: "Exclude RHEL 10"
         required: true
@@ -127,6 +128,40 @@ jobs:
           ' <<<"$MATRIX_JSON")
         else
           json_out=$(jq -c '.' <<<"$MATRIX_JSON")
+        fi
+
+        # The "postgres_version" input replaces the version of every
+        # job, whatever the matrix says. Postgres 19 is not supported by
+        # the BDR/PGD architectures (configure rejects it), so when 19
+        # is requested those architectures are removed from the matrix,
+        # both from the axis combinations and from the include entries.
+        # A matrix left without any architecture fails the workflow.
+        #
+        # Only the postgresql flavour is run on 19: EDB does not publish
+        # EPAS or EDB Postgres Extended packages for Postgres 19 yet, so
+        # those jobs cannot pass. Remove the flavour restriction below
+        # once those packages are available.
+        if [[ "${{ steps.set-inputs.outputs.postgres_version }}" == "19" ]]; then
+          json_out=$(jq -c '
+            ["BDR-Always-ON", "PGD-Always-ON", "PGD-X", "PGD-S", "Lightweight"] as $bdr
+            | .exclude = ((.exclude // []) + [$bdr[] | {tpa_architecture: .}])
+            | .include = [ (.include // [])[]
+                           | select(((.tpa_architecture // "") | IN($bdr[])) | not)
+                           | select((.tpa_postgres_flavour // "postgresql") == "postgresql") ]
+            | if (.tpa_postgres_flavour | type) == "array" then
+                .tpa_postgres_flavour |= map(select(. == "postgresql"))
+              else . end
+          ' <<<"$json_out")
+
+          remaining=$(jq -r '
+            ["BDR-Always-ON", "PGD-Always-ON", "PGD-X", "PGD-S", "Lightweight"] as $bdr
+            | ((.tpa_architecture // []) - $bdr | length)
+              + ([(.include // [])[] | select(.tpa_architecture)] | length)
+          ' <<<"$json_out")
+          if [[ "$remaining" == "0" ]]; then
+            echo "::error::Postgres 19 is not supported by the architectures in matrix '${{ env.MATRIX }}'"
+            exit 1
+          fi
         fi
 
         {

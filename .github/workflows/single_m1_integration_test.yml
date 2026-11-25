@@ -48,6 +48,7 @@ on:
         - 16
         - 17
         - 18
+        - 19
       tpa_failover_manager:
         description: "Failover-manager"
         type: choice
