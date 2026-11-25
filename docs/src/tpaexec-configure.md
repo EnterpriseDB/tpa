@@ -277,7 +277,11 @@ details.
 #### Postgres flavour and version
 
 TPA supports PostgreSQL, EDB Postgres Extended, and EDB Postgres
-Advanced Server (EPAS) versions 13 through 18.
+Advanced Server (EPAS) versions 13 through 19.
+
+Postgres 19 is supported only with the M1 architecture. `tpaexec
+configure` stops with an error if you request it for other
+architectures.
 
 You must specify both the flavour (or distribution) and major version of
 Postgres to install, for example:
