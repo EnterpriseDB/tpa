@@ -503,11 +503,15 @@ class TestPGDXArchitecture:
             cleanup(CONFIG_PATH["PGDX"])
 
     def test_pgdx_rejects_postgres_19(self):
-        """Postgres 19 is accepted by the option parser (it is in
+        """PGD-X rejects Postgres 19 and names the supported versions.
+
+        Postgres 19 is accepted by the option parser (it is in
         POSTGRESQL_SUPPORTED_VERSIONS) but PGD-X has no (19, <bdr>) entry in
-        supported_versions(), so configure must stop with the standard
-        "not supported" error rather than silently producing a cluster
-        for a Postgres/PGD combination that does not exist."""
+        supported_versions(), so configure must stop with an error that
+        names the unsupported Postgres version and lists the supported ones,
+        rather than silently producing a cluster for a Postgres/PGD
+        combination that does not exist.
+        """
         from tpa.exceptions import PGDArchitectureError
 
         cleanup(CONFIG_PATH["PGDX"])
@@ -515,7 +519,34 @@ class TestPGDXArchitecture:
 
         try:
             with pytest.raises(
-                PGDArchitectureError, match="Postgres 19 with BDR .* is not supported"
+                PGDArchitectureError,
+                match=(
+                    "Postgres 19 is not supported by this architecture; "
+                    "supported Postgres versions are 14, 15, 16, 17, 18"
+                ),
+            ) as excinfo:
+                ConfiguredCluster(PGDX, argv, CONFIG_PATH["PGDX"])
+            # The message must not leak the internal "BDR None" placeholder.
+            assert "None" not in str(excinfo.value)
+        finally:
+            cleanup(CONFIG_PATH["PGDX"])
+
+    def test_pgdx_rejects_unsupported_postgres_bdr_combination(self):
+        """An unsupported Postgres/BDR pair names both versions.
+
+        Postgres 13 has a default BDR version (6) but the pair is not in
+        PGD-X's supported_versions(). Because a BDR version was found, the
+        message names both versions rather than the "unsupported Postgres
+        version" wording used when no BDR version could be inferred.
+        """
+        from tpa.exceptions import PGDArchitectureError
+
+        cleanup(CONFIG_PATH["PGDX"])
+        argv = self.MINIMUM_PGDX_ARGV + ["--postgresql", "13"]
+
+        try:
+            with pytest.raises(
+                PGDArchitectureError, match="Postgres 13 with BDR 6 is not supported"
             ):
                 ConfiguredCluster(PGDX, argv, CONFIG_PATH["PGDX"])
         finally:
@@ -851,10 +882,13 @@ class TestPGDCommon:
             ), f"Expected {version} to be in supported versions"
 
     def test_postgresql_supported_versions_includes_19(self):
-        """The configure option parsers take their --postgres-version
-        choices from this constant, so 19 must be listed for
-        `--postgresql 19`, `--epas 19`, `--edbpge 19`, `--pgextended 19`
-        and `--postgres-version 19` to be accepted."""
+        """Postgres 19 is a valid --postgres-version choice.
+
+        The configure option parsers take their --postgres-version choices
+        from this constant, so 19 must be listed for `--postgresql 19`,
+        `--epas 19`, `--edbpge 19`, `--pgextended 19` and
+        `--postgres-version 19` to be accepted.
+        """
         from tpa import constants
 
         assert "19" in constants.POSTGRESQL_SUPPORTED_VERSIONS

@@ -107,6 +107,21 @@ class PGD(Architecture):
         if bdr_version is None:
             bdr_version = default_bdr_versions.get(postgres_version)
 
+        if bdr_version is None:
+            # default_bdr_versions has no entry for this Postgres version,
+            # which means this architecture does not support it at all (as
+            # opposed to supporting it only with a different BDR version).
+            # Say so, and list what is supported, instead of reporting an
+            # unhelpful "BDR None".
+            supported_postgres = sorted(
+                {pg for pg, _ in self.supported_versions()}, key=int
+            )
+            raise PGDArchitectureError(
+                f"Postgres {postgres_version} is not supported by this "
+                "architecture; supported Postgres versions are "
+                f"{', '.join(supported_postgres)}"
+            )
+
         if (postgres_version, bdr_version) not in self.supported_versions():
             raise PGDArchitectureError(
                 f"Postgres {postgres_version} with BDR {bdr_version} is not supported"
