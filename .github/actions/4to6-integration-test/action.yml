@@ -57,6 +57,13 @@ inputs:
     required: false
     description: "Enable local repo and reuse packages"
     default: "true"
+  tpa_partial_upgrade:
+    required: false
+    description: >
+      Upgrade in two `update_hosts` batches instead of one full-cluster run
+      (TPA-1501). The first batch leaves out one BDR data node, which is
+      pinned as first_bdr_primary; the second batch upgrades the rest.
+    default: "false"
 
 runs:
   using: "composite"
@@ -142,6 +149,60 @@ runs:
         echo "::endgroup::"
         exit $status
       shell: bash
+      if: inputs.tpa_partial_upgrade != 'true'
+
+    # Partial upgrade (TPA-1501): the same cluster is upgraded by two
+    # separate `tpaexec upgrade` runs, each scoped with update_hosts.
+    # preferred_first_bdr_primary is passed on both runs so the node
+    # that is left out of batch 1 really is first_bdr_primary.
+    - name: Select hosts for the partial upgrade batches
+      id: partial-hosts
+      working-directory: ${{ inputs.source_directory }}
+      run: |
+        python3 -I .github/scripts/select_partial_upgrade_hosts.py \
+          "$CLUSTER/config.yml" | tee -a "$GITHUB_OUTPUT"
+      shell: bash
+      if: inputs.tpa_partial_upgrade == 'true'
+
+    - name: Run Upgrade command, batch 1 (all BDR nodes except the primary)
+      working-directory: ${{ inputs.source_directory }}
+      run: |
+        echo "::group::Upgrade cluster, batch 1"
+        ./bin/tpaexec upgrade "$CLUSTER" -vv -e enable_proxy_monitoring=yes \
+          -e preferred_first_bdr_primary=${{ steps.partial-hosts.outputs.primary }} \
+          -e update_hosts=${{ steps.partial-hosts.outputs.batch1 }}
+        status=$?
+        echo "::endgroup::"
+        exit $status
+      shell: bash
+      if: inputs.tpa_partial_upgrade == 'true'
+
+    # Nodes outside batch 1 still run BDR 4 and harp-proxy still
+    # routes for them, so the proxy must not have been retired yet.
+    - name: Check that harp-proxy is still running after batch 1
+      working-directory: ${{ inputs.source_directory }}
+      run: |
+        echo "::group::harp-proxy state after batch 1"
+        ./bin/tpaexec cmd "$CLUSTER" role_harp-proxy \
+          -m shell -a 'systemctl is-active harp-proxy'
+        status=$?
+        echo "::endgroup::"
+        exit $status
+      shell: bash
+      if: inputs.tpa_partial_upgrade == 'true'
+
+    - name: Run Upgrade command, batch 2 (the primary and non-BDR nodes)
+      working-directory: ${{ inputs.source_directory }}
+      run: |
+        echo "::group::Upgrade cluster, batch 2"
+        ./bin/tpaexec upgrade "$CLUSTER" -vv -e enable_proxy_monitoring=yes \
+          -e preferred_first_bdr_primary=${{ steps.partial-hosts.outputs.primary }} \
+          -e update_hosts=${{ steps.partial-hosts.outputs.batch2 }}
+        status=$?
+        echo "::endgroup::"
+        exit $status
+      shell: bash
+      if: inputs.tpa_partial_upgrade == 'true'
 
     - name: Run Test
       working-directory: ${{ inputs.source_directory }}

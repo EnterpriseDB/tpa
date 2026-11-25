@@ -27,6 +27,7 @@ on:
           - all-layouts-14
           - redhat-full-14
           - ubuntu-full-14
+          - partial-update-hosts-14
       tpa_package_cache:
         description: "Use the downloader"
         type: boolean
@@ -92,6 +93,7 @@ jobs:
           tpa_proxy_routing: ${{ matrix.tpa_proxy_routing }}
           tpa_edb_repo_conf: ${{ matrix.tpa_edb_repo_conf }}
           tpa_edb_repo_reconf: ${{ matrix.tpa_edb_repo_reconf }}
+          tpa_partial_upgrade: ${{ matrix.tpa_partial_upgrade }}
           cluster: "${{ matrix.tpa_postgres_flavour }}-\
             ${{ matrix.tpa_postgres_version }}-\
             ${{ matrix.tpa_os_image }}-\

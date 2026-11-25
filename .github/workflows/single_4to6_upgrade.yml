@@ -71,6 +71,11 @@ on:
         required: false
         description: "PGD repos for reconfigure command"
         default: ""
+      tpa_partial_upgrade:
+        required: false
+        description: "Upgrade in two update_hosts batches (TPA-1501)"
+        default: false
+        type: boolean
       runner:
         description: "github runner"
         required: false
@@ -114,6 +119,7 @@ jobs:
           tpa_proxy_routing: ${{ github.event.inputs.tpa_proxy_routing }}
           tpa_edb_repo_conf: ${{ github.event.inputs.tpa_edb_repo_conf }}
           tpa_edb_repo_reconf: ${{ github.event.inputs.tpa_edb_repo_reconf }}
+          tpa_partial_upgrade: ${{ github.event.inputs.tpa_partial_upgrade }}
           cluster: "${{ github.event.inputs.tpa_postgres_flavour }}-\
             ${{ github.event.inputs.tpa_postgres_version }}-\
             ${{ github.event.inputs.tpa_os_image }}-\

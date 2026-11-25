@@ -202,3 +202,33 @@ ubuntu-full-14:
   tpa_proxy_routing: *full_tpa_proxy_routing
   tpa_platform: *full_tpa_platform
   tpa_architecture: *full_tpa_architecture
+# ubuntu                  1
+# postgresql              1
+# postgres version 14     1
+# silver, gold layouts    2
+# local routing only      1
+# total                   2
+#
+# Partial upgrade (TPA-1501): each cluster is upgraded by two separate
+# `tpaexec upgrade -e update_hosts=...` runs. Batch 1 is every BDR node
+# except one data node pinned as first_bdr_primary; batch 2 is that node
+# plus the non-BDR instances (see
+# .github/scripts/select_partial_upgrade_hosts.py). silver is a
+# single-location cluster, gold has 3 locations, so the pinned primary
+# and the left-out nodes sit in different node group shapes.
+partial-update-hosts-14:
+  tpa_os_image:
+    - "ubuntu:22.04"
+  tpa_postgres_flavour:
+    - "postgresql"
+  tpa_postgres_version:
+    - 14
+  tpa_layout:
+    - silver
+    - gold
+  tpa_proxy_routing:
+    - local
+  tpa_partial_upgrade:
+    - "true"
+  tpa_platform: *full_tpa_platform
+  tpa_architecture: *full_tpa_architecture
