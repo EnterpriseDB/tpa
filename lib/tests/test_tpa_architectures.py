@@ -846,6 +846,7 @@ class TestPGDSDeprecated:
 
 # @patch.object(Architecture, "expand_template", expand_template)
 
+
 # @patch.object(Architecture, "expand_template", expand_template)
 class TestPGDCommon:
     """Test suite for common PGD functionality"""
