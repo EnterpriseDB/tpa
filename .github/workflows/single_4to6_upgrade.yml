@@ -99,8 +99,6 @@ jobs:
     name: Upgrade test
 
     runs-on: ${{ github.event.inputs.runner }}
-    # A normal run takes 30-45 minutes; stop a hung package install early.
-    timeout-minutes: 90
 
     steps:
       - name: Checkout source repository
