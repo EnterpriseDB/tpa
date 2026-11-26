@@ -35,6 +35,14 @@ def connect(conninfo):
 
 def create_table(conn):
     with conn.cursor() as cur:
+        # "create table if not exists" is still DDL, and PGD rejects DDL on
+        # a PGD 6 node while an older node remains in the group (it cannot
+        # use bdr.default_replica_identity=auto). When an upgrade runs in
+        # several batches, the table already exists after the first one, so
+        # only run the DDL if it is really needed.
+        cur.execute("select to_regclass('tpa_proxy_monitor') is not null")
+        if cur.fetchone()[0]:
+            return
         cur.execute(
             """
             create table if not exists tpa_proxy_monitor (
