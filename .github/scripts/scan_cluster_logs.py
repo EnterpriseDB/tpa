@@ -119,7 +119,9 @@ def main(cluster, label, previous=None):
             key = normalise(line)
             if key not in seen_before:
                 new[key][host] += 1
-        print(f"{host}: " + (", ".join(f"{k}={v}" for k, v in counts.items()) or "clean"))
+        print(
+            f"{host}: " + (", ".join(f"{k}={v}" for k, v in counts.items()) or "clean")
+        )
 
     if not hosts:
         print("::warning::log scan found no output from any node")
