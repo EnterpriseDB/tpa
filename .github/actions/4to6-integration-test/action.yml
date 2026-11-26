@@ -145,7 +145,7 @@ runs:
       working-directory: ${{ inputs.source_directory }}
       run: |
         echo "::group::Log scan pre-upgrade"
-        python3 -I .github/scripts/scan_cluster_logs.py "$CLUSTER" pre-upgrade \
+        ./tpa-venv/bin/python3 -I .github/scripts/scan_cluster_logs.py "$CLUSTER" pre-upgrade \
           | tee -a "$GITHUB_STEP_SUMMARY"
         echo "::endgroup::"
       shell: bash
@@ -170,7 +170,7 @@ runs:
       working-directory: ${{ inputs.source_directory }}
       run: |
         echo "::group::Log scan after-upgrade"
-        python3 -I .github/scripts/scan_cluster_logs.py "$CLUSTER" after-upgrade pre-upgrade \
+        ./tpa-venv/bin/python3 -I .github/scripts/scan_cluster_logs.py "$CLUSTER" after-upgrade pre-upgrade \
           | tee -a "$GITHUB_STEP_SUMMARY"
         echo "::endgroup::"
       shell: bash
@@ -184,7 +184,7 @@ runs:
       id: partial-hosts
       working-directory: ${{ inputs.source_directory }}
       run: |
-        python3 -I .github/scripts/select_partial_upgrade_hosts.py \
+        ./tpa-venv/bin/python3 -I .github/scripts/select_partial_upgrade_hosts.py \
           "$CLUSTER/config.yml" | tee -a "$GITHUB_OUTPUT"
       shell: bash
       if: inputs.tpa_partial_upgrade == 'true'
@@ -206,7 +206,7 @@ runs:
       working-directory: ${{ inputs.source_directory }}
       run: |
         echo "::group::Log scan after-batch1"
-        python3 -I .github/scripts/scan_cluster_logs.py "$CLUSTER" after-batch1 pre-upgrade \
+        ./tpa-venv/bin/python3 -I .github/scripts/scan_cluster_logs.py "$CLUSTER" after-batch1 pre-upgrade \
           | tee -a "$GITHUB_STEP_SUMMARY"
         echo "::endgroup::"
       shell: bash
@@ -216,10 +216,12 @@ runs:
       working-directory: ${{ inputs.source_directory }}
       run: |
         echo "::group::Cluster state after-batch1"
-        ./bin/tpaexec cmd "$CLUSTER" role_bdr -m shell -a \
+        ./bin/tpaexec cmd "$CLUSTER" "${BDR_HOSTS:-all}" -m shell -a \
           'sudo -u postgres psql -d bdrdb -X -x -c "select bdr.bdr_version() as bdr_version" -c "select * from bdr.node_group_summary" -c "select node_name, node_group_name, protocol_version from bdr.group_raft_details" 2>&1; systemctl is-active harp-proxy harp-manager 2>&1; true' \
           | tee "$CLUSTER/state-after-batch1.txt" | tee -a "$GITHUB_STEP_SUMMARY"
         echo "::endgroup::"
+      env:
+        BDR_HOSTS: ${{ steps.partial-hosts.outputs.bdr_hosts }}
       shell: bash
       continue-on-error: true
       if: always() && inputs.tpa_partial_upgrade == 'true'
@@ -230,11 +232,13 @@ runs:
       working-directory: ${{ inputs.source_directory }}
       run: |
         echo "::group::harp-proxy state after batch 1"
-        ./bin/tpaexec cmd "$CLUSTER" role_harp-proxy \
+        ./bin/tpaexec cmd "$CLUSTER" "${HARP_HOSTS:?harp host list missing}" \
           -m shell -a 'systemctl is-active harp-proxy'
         status=$?
         echo "::endgroup::"
         exit $status
+      env:
+        HARP_HOSTS: ${{ steps.partial-hosts.outputs.harp_hosts }}
       shell: bash
       if: inputs.tpa_partial_upgrade == 'true'
 
@@ -255,7 +259,7 @@ runs:
       working-directory: ${{ inputs.source_directory }}
       run: |
         echo "::group::Log scan after-batch2"
-        python3 -I .github/scripts/scan_cluster_logs.py "$CLUSTER" after-batch2 after-batch1 \
+        ./tpa-venv/bin/python3 -I .github/scripts/scan_cluster_logs.py "$CLUSTER" after-batch2 after-batch1 \
           | tee -a "$GITHUB_STEP_SUMMARY"
         echo "::endgroup::"
       shell: bash
@@ -265,10 +269,12 @@ runs:
       working-directory: ${{ inputs.source_directory }}
       run: |
         echo "::group::Cluster state after-batch2"
-        ./bin/tpaexec cmd "$CLUSTER" role_bdr -m shell -a \
+        ./bin/tpaexec cmd "$CLUSTER" "${BDR_HOSTS:-all}" -m shell -a \
           'sudo -u postgres psql -d bdrdb -X -x -c "select bdr.bdr_version() as bdr_version" -c "select * from bdr.node_group_summary" -c "select node_name, node_group_name, protocol_version from bdr.group_raft_details" 2>&1; systemctl is-active harp-proxy harp-manager 2>&1; true' \
           | tee "$CLUSTER/state-after-batch2.txt" | tee -a "$GITHUB_STEP_SUMMARY"
         echo "::endgroup::"
+      env:
+        BDR_HOSTS: ${{ steps.partial-hosts.outputs.bdr_hosts }}
       shell: bash
       continue-on-error: true
       if: always() && inputs.tpa_partial_upgrade == 'true'

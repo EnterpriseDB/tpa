@@ -9,6 +9,8 @@ what the logs say as well as by whether the playbook finished.
 
 Usage: scan_cluster_logs.py <cluster-dir> <label> [<previous-label>]
 
+Needs PyYAML: run it with the TPA virtualenv python (tpa-venv/bin/python3).
+
 For each BDR and harp-proxy node the script collects ERROR/FATAL/PANIC
 lines from the postgres log and error-priority lines from the harp
 journal. It saves the raw lines to <cluster-dir>/logscan-<label>.json,
@@ -28,6 +30,8 @@ import re
 import subprocess
 import sys
 
+import yaml
+
 POSTGRES_LOG = "/var/log/postgres/postgres.log"
 PG_LEVELS = r"(ERROR|FATAL|PANIC):"
 REMOTE = (
@@ -38,10 +42,27 @@ REMOTE = (
 HOST_LINE = re.compile(r"^(\S+) \| \S+ \|.*>>\s*$")
 
 
+def log_hosts(cluster):
+    """Names of the BDR and harp-proxy instances, from config.yml.
+
+    `tpaexec cmd` cannot match the role_* groups (they only exist inside
+    playbooks), so instances are addressed by name.
+    """
+    with open(os.path.join(cluster, "config.yml"), encoding="utf-8") as f:
+        instances = yaml.safe_load(f)["instances"]
+    names = []
+    for instance in instances:
+        role = instance.get("role") or []
+        role = [role] if isinstance(role, str) else role
+        if {"bdr", "harp-proxy"} & set(role):
+            names.append(instance["Name"])
+    return ",".join(names)
+
+
 def collect(cluster):
     """Return {host: [lines]} from `tpaexec cmd` on all log-bearing nodes."""
     tpaexec = os.path.join(os.environ.get("GITHUB_WORKSPACE", "."), "bin", "tpaexec")
-    pattern = "role_bdr:role_harp-proxy"
+    pattern = log_hosts(cluster)
     out = subprocess.run(
         [tpaexec, "cmd", cluster, pattern, "-m", "shell", "-a", REMOTE],
         capture_output=True,

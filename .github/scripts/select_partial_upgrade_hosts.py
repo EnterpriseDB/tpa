@@ -14,7 +14,12 @@ The chosen data node is printed as `primary` and must be passed to
 `tpaexec upgrade` as `-e preferred_first_bdr_primary=<primary>` on both
 runs, so that TPA's choice of first_bdr_primary is not left to chance.
 
-Output is `key=value` lines, ready to append to $GITHUB_OUTPUT.
+Output is `key=value` lines, ready to append to $GITHUB_OUTPUT. It also
+prints `bdr_hosts` and `harp_hosts`: `tpaexec cmd` cannot match the
+`role_*` groups, so later steps address instances by name.
+
+Needs PyYAML: run it with the TPA virtualenv's python (tpa-venv/bin/python3),
+not the runner's system python.
 """
 
 import sys
@@ -45,12 +50,19 @@ def split_hosts(config):
     return primary, batch1, batch2
 
 
+def hosts_with_role(config, role):
+    return [i["Name"] for i in config["instances"] if role in roles(i)]
+
+
 def main(path):
     with open(path, encoding="utf-8") as f:
-        primary, batch1, batch2 = split_hosts(yaml.safe_load(f))
+        config = yaml.safe_load(f)
+    primary, batch1, batch2 = split_hosts(config)
     print(f"primary={primary}")
     print(f"batch1={','.join(batch1)}")
     print(f"batch2={','.join(batch2)}")
+    print(f"bdr_hosts={','.join(hosts_with_role(config, 'bdr'))}")
+    print(f"harp_hosts={','.join(hosts_with_role(config, 'harp-proxy'))}")
 
 
 if __name__ == "__main__":
