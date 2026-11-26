@@ -72,9 +72,16 @@
     # The direct 4→6 jump requires a stricter floor than the 4→5 hop's
     # 4.3 minimum (see upgrade_major_4to5.yml) -- BDR 4.4 or later is
     # required to upgrade straight to PGD 6.
+    #
+    # On a later batch of a partial upgrade (update_hosts) some nodes
+    # already run PGD 6, and their version string ("PGD 6.5.1 Expanded")
+    # cannot be compared with "4.4". Those nodes have already passed this
+    # check, so only the nodes still on BDR 4 are looked at.
     - name: Ensure that BDR major version upgrades start from a recent version of BDR v4
       assert:
-        that: all_bdr_versions|select('version', '4.4', '<')|list is empty
+        that: >-
+          all_bdr_versions|reject('match', '^PGD')
+          |select('version', '4.4', '<')|list is empty
         fail_msg: >-
           Please upgrade to at least BDR 4.4 before trying to upgrade
           directly to PGD 6
@@ -361,6 +368,78 @@
     - ('bdr' in role and bdrdb_major_version is version('6', '<')) or 'pgdcli' in role
     - can_upgrade_pgdcli
 
+# Partial upgrades (update_hosts, TPA-1501) run this playbook several
+# times, each upgrading some of the nodes. Everything from here on moves
+# the *cluster* from HARP to Connection Manager, and the documented
+# procedure ("Moving to Connection Manager", PGD 4 to PGD 6 upgrade)
+# applies only once every node runs PGD 6: until then the cluster is
+# still a mixed BDR 4/PGD 6 one, the nodes still on BDR 4 have no node
+# groups, no node_kind and no Connection Manager, and HARP is the only
+# thing routing for them. Creating groups, enabling routing, removing
+# HARP and running pgd-cli health checks before the last node is
+# upgraded either fails (update.yml reads PGD 5+ catalog state from every
+# node) or takes HARP away from nodes that still depend on it.
+#
+# So we ask each BDR node which version it is running, rather than
+# infer it from update_hosts (nodes may have been upgraded by an earlier
+# run, or not at all), and put the hosts into g_cluster_all_pgd6 only if
+# every one of them reports PGD 6. A node that cannot be queried counts
+# as not upgraded. The plays below that must wait for the whole cluster
+# are restricted to that group, so on earlier batches they match no
+# hosts and are skipped.
+- name: Check whether every node in the cluster is running PGD 6
+  any_errors_fatal: true
+  max_fail_percentage: 0
+  become_user: root
+  become: yes
+  environment: "{{ target_environment }}"
+  hosts: all
+  tasks:
+  - name: Ask each BDR node which version it is running
+    postgresql_query:
+      conninfo: "{{ dsn|dbname(bdr_database) }}"
+      query: select bdr.bdr_version() ~ '^PGD 6' as is_pgd6
+    register: bdr_version_check
+    become_user: "{{ postgres_user }}"
+    become: yes
+    failed_when: false
+    when:
+    - "'bdr' in role"
+
+  - name: Record whether this node runs PGD 6
+    set_fact:
+      bdr_node_is_pgd6: "{{ bdr_version_check.is_pgd6|default(false)|bool }}"
+    when:
+    - "'bdr' in role"
+
+  - name: Work out whether the whole cluster runs PGD 6
+    set_fact:
+      cluster_all_pgd6: >-
+        {{ groups['role_bdr']|default([])
+           |map('extract', hostvars)
+           |selectattr('bdr_node_is_pgd6', 'defined')
+           |selectattr('bdr_node_is_pgd6')
+           |list|length == groups['role_bdr']|default([])|length }}
+
+  - name: Add the hosts to g_cluster_all_pgd6 if every node runs PGD 6
+    group_by:
+      key: g_cluster_all_pgd6
+    when:
+    - cluster_all_pgd6|bool
+
+  - name: Explain what is deferred until every node runs PGD 6
+    debug:
+      msg: >-
+        Not every BDR node is running PGD 6 yet, so this run stops after
+        upgrading the selected nodes. The move to Connection Manager
+        (node groups and routing, SCRAM re-encryption, harp-proxy and
+        harp removal, final health check) is deferred until the last
+        node is upgraded. HARP keeps routing in the meantime. Run
+        the upgrade again for the remaining nodes.
+    run_once: true
+    when:
+    - not cluster_all_pgd6|bool
+
 # This is where Connection Manager actually starts working: node groups
 # for this cluster don't exist yet (BDR4 has none), so postgres/bdr's
 # update.yml creates them here for the first time, and its post-join
@@ -373,7 +452,7 @@
   become_user: root
   become: yes
   environment: "{{ target_environment }}"
-  hosts: role_bdr
+  hosts: role_bdr:&g_cluster_all_pgd6
   tasks:
   # Per https://www.enterprisedb.com/docs/pgd/latest/upgrades/upgrading-pgd/pgd4-to-pgd6/#moving-to-connection-manager,
   # confirm the whole cluster has converged on the new Raft consensus
@@ -586,7 +665,7 @@
   become_user: root
   become: yes
   environment: "{{ target_environment }}"
-  hosts: role_harp-proxy:&g_update_hosts
+  hosts: role_harp-proxy:&g_cluster_all_pgd6
   tasks:
   - name: Stop harp-proxy
     service:
@@ -627,7 +706,7 @@
   become_user: root
   become: yes
   environment: "{{ target_environment }}"
-  hosts: all
+  hosts: all:&g_cluster_all_pgd6
   tasks:
 
   - name: Check for harp config.yml to determine if cleanup is needed
@@ -756,7 +835,7 @@
   become_user: root
   become: yes
   environment: "{{ target_environment }}"
-  hosts: all
+  hosts: all:&g_cluster_all_pgd6
   tasks:
   - name: Check pgd-cli diagnostic output for cluster health
     include_role:
