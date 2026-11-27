@@ -477,7 +477,25 @@
     until: bdr_protocol_converged.converged|default(false)
     retries: "{{ (4*(election_timeout|int)/1000)|int }}"
     delay: 1
+    # Not fatal here so that the next task can report the problem clearly.
     ignore_errors: yes
+    when:
+    - inventory_hostname == first_bdr_primary
+    - upgrade_selector|strict_selects('pgdcli') or upgrade_selector|strict_selects('all')
+
+  # Do not go on to enable Connection Manager unless the wait above
+  # succeeded. This also catches the case where the query itself failed.
+  - name: Stop if the cluster did not converge on the new Raft protocol version
+    assert:
+      that:
+      - bdr_protocol_converged is succeeded
+      - bdr_protocol_converged.converged|default(false)
+      fail_msg: >-
+        The nodes did not agree on the Raft protocol version within the
+        timeout, so Connection Manager has not been enabled. Check
+        bdr.group_raft_details and the postgres logs on every node, then run
+        the upgrade again.
+        {{ bdr_protocol_converged.msg|default('') }}
     when:
     - inventory_hostname == first_bdr_primary
     - upgrade_selector|strict_selects('pgdcli') or upgrade_selector|strict_selects('all')

@@ -24,6 +24,12 @@
     That statement is DDL, which PGD rejects on a PGD 6 node while a BDR 4
     node is still in the group, so in a later batch the monitor spent up to
     a minute retrying and logging errors.
+
+    The upgrade now stops with a clear error if the nodes do not agree on
+    the Raft protocol version within the timeout, or if the query that
+    checks it fails. Previously the failure was ignored and the upgrade went
+    on to enable Connection Manager.
   type: notable_change
   jira_tickets:
   - TPA-1501
+  - TPA-1720
