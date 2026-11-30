@@ -4,7 +4,8 @@
     EDB no longer publishes new packages for it (for example, the newest EFM
     available for bullseye is 5.2). TPA can still recognise and deploy to
     Debian 11, but this is no longer a supported use and is not suitable for
-    production.
+    production. The BDR-Always-ON (BDR4) architecture keeps being tested on
+    Debian 11, because no newer Debian supports BDR4.
 
     On AWS, an unqualified `Debian` on x86 now selects Debian 12 instead of
     Debian 11. Use `--os-version 11` to select Debian 11 explicitly.
