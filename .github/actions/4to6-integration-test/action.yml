@@ -279,6 +279,20 @@ runs:
       continue-on-error: true
       if: always() && inputs.tpa_partial_upgrade == 'true'
 
+    - name: Record Postgres service state (before test)
+      working-directory: ${{ inputs.source_directory }}
+      run: |
+        echo "::group::Postgres service state before the test"
+        ./bin/tpaexec cmd "$CLUSTER" "${BDR_HOSTS:-all}" -m shell -a \
+          'echo "== $(hostname): postgres is $(systemctl is-active postgres 2>&1)"; systemctl status postgres --no-pager 2>&1 | head -15; journalctl -u postgres --no-pager -n 25 2>&1; true' \
+          | tee -a "$GITHUB_STEP_SUMMARY"
+        echo "::endgroup::"
+      env:
+        BDR_HOSTS: ${{ steps.partial-hosts.outputs.bdr_hosts }}
+      shell: bash
+      continue-on-error: true
+      if: always()
+
     - name: Run Test
       working-directory: ${{ inputs.source_directory }}
       run: |
@@ -288,6 +302,20 @@ runs:
         echo "::endgroup::"
         exit $status
       shell: bash
+
+    - name: Record Postgres service state (after failed test)
+      working-directory: ${{ inputs.source_directory }}
+      run: |
+        echo "::group::Postgres service state after the failed test"
+        ./bin/tpaexec cmd "$CLUSTER" "${BDR_HOSTS:-all}" -m shell -a \
+          'echo "== $(hostname): postgres is $(systemctl is-active postgres 2>&1)"; systemctl status postgres --no-pager 2>&1 | head -15; journalctl -u postgres --no-pager -n 25 2>&1; true' \
+          | tee -a "$GITHUB_STEP_SUMMARY"
+        echo "::endgroup::"
+      env:
+        BDR_HOSTS: ${{ steps.partial-hosts.outputs.bdr_hosts }}
+      shell: bash
+      continue-on-error: true
+      if: failure()
 
     - uses: ./.github/actions/finalise_integration_test
       with:
