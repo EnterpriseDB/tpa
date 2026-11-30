@@ -68,12 +68,12 @@ class aws(CloudPlatform):
         images = {
             "debian": {
                 "debian-11-amd64-20260821-2577": {
-                    "versions": ["11", "bullseye", "default"],
+                    "versions": ["11", "bullseye"],
                     "owner": "136693071363",
                     "user": "admin",
                 },
                 "debian-12-amd64-20260909-2596": {
-                    "versions": ["12", "bookworm"],
+                    "versions": ["12", "bookworm", "default"],
                     "owner": "136693071363",
                     "user": "admin",
                 },

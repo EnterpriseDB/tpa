@@ -40,7 +40,7 @@ use until they become fully supported.
 
 * Debian 13/trixie is experimentally supported
 * Debian 12/bookworm is fully supported
-* Debian 11/bullseye is fully supported
+* Debian 11/bullseye is a legacy distribution
 * Debian 10/buster is a legacy distribution
 * Debian 9/stretch is a legacy distribution
 * Debian 8/jessie is a legacy distribution
