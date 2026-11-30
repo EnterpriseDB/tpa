@@ -23,6 +23,7 @@ on:
         - tpa/ubuntu:24.04
         - tpa/redhat:8
         - tpa/redhat:9
+        - tpa/rocky:10
         - tpa/sles:15
       tpa_postgres_flavour:
         description: "Postgres flavour"
