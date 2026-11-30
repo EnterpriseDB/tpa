@@ -1,0 +1,14 @@
+- summary: Default to EFM 5.5 instead of 5.1 (or 4.9)
+  description: |
+    TPA now installs EFM 5.5 by default. Previously `tpaexec configure`
+    defaulted to EFM 5.1 and the role default was 4.9 (5.0 on Ubuntu 24.04),
+    none of which are packaged for every supported platform; in particular
+    EFM 5.1 is not available for RHEL 10 and Debian 13, so a default
+    M1 + EFM deployment failed there with "No package edb-efm51 available".
+
+    EFM 5.5 is available for all fully supported platforms on x86. Existing
+    clusters keep the `efm_version` already set in their `config.yml`. To
+    keep another version for a new cluster, use `--efm-version`.
+  type: notable_change
+  jira_tickets:
+  - TPA-1649

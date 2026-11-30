@@ -7,7 +7,9 @@ description: How to install and configure EFM with TPA.
 TPA will install and configure EFM when `failover_manager` is set to
 `efm`.
 
-The version of EFM to be used can be configured by changing the `efm_version`:
+If you do not set `efm_version`, TPA uses EFM 5.5 (`tpaexec configure`
+writes this value into `config.yml` for new clusters). The version of EFM to
+be used can be configured by changing the `efm_version`:
 
 ```yaml
 cluster_vars:
