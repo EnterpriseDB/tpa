@@ -874,9 +874,15 @@
 # User-supplied overrides in config.yml take precedence over calculated values.
 # Enforces the rule: max_wal_senders >= max_replication_slots.
 # 1. max_replication_slots: Uses explicit user setting if defined; otherwise
-#    calculates: (twice_postgres_instances * writers_multiplier + 3).
+#    calculates: (twice_postgres_instances * writers_multiplier + 3), where
+#    writers_multiplier is one for Postgres and writers+1 for BDR/PGD. PGD
+#    (bdr.get_min_required_settings(), checked by `pgd cluster verify
+#    --settings`) needs 2*(peers)*(writers+1) replication origins, and before
+#    PG18 the origins share max_replication_slots with the slots.
 # 2. max_wal_senders: Uses explicit user setting if defined; defaults to
-#    max_replication_slots if omitted, guaranteeing 1:1 slot coverage.
+#    max_replication_slots if omitted, guaranteeing 1:1 slot coverage
+#    (`pgd cluster verify --settings` checks max_wal_senders against the
+#    slot minimum).
 # Ensures max_wal_senders >= max_replication_slots to prevent replication
 # failure due to insufficient WAL sender processes.
 #
@@ -887,13 +893,21 @@
 # left enabled once the values are reconciled. It also doubles as a
 # way to exercise this task under fault-injection testing.
 #
+- name: Work out the number of writers per subscription
+  set_fact:
+    pgd_writers: >-
+      {{ (postgres_conf_settings | default({})).get(
+           'bdr.writers_per_subscription', default_writers_per_subscription
+         ) | int }}
+
 - name: Determine replication slot and wal sender targets
   set_fact:
     max_replication_slots: "{{ max_replication_slots | default(_calculated_slots) | int }}"
     max_wal_senders: "{{ max_wal_senders | default(max_replication_slots | default(_calculated_slots)) | int }}"
   vars:
-    _writers: "{{ (postgres_conf_settings | default({})).get('bdr.writers_per_subscription', default_writers_per_subscription) }}"
-    _multiplier: "{{ ('bdr' in role) | ternary(_writers, 1) | int }}"
+    # PGD 6 also needs an origin for the fast-track writer of each subscription.
+    _extra: "{{ (bdr_version is version('6', '>='))|ternary(1, 0) }}"
+    _multiplier: "{{ ('bdr' in role) | ternary(pgd_writers|int + _extra|int, 1) | int }}"
     _calculated_slots: "{{ (twice_postgres_instances * (_multiplier|int) + 3) | int }}"
 
 - name: Validate that max_wal_senders is sufficient for max_replication_slots
@@ -911,14 +925,23 @@
 # node too and add +3 as a safety net for transient origins during join/sync.
 - name: Set default value for max_active_replication_origins (PG18+ PGD)
   set_fact:
-    max_active_replication_origins: "{{ max_active_replication_origins|default(3 * num_postgres_instances + 3) }}"
+    max_active_replication_origins: >-
+      {{ max_active_replication_origins|default(
+           [3 * num_postgres_instances + 3,
+            twice_postgres_instances * (pgd_writers|int + 1) + 3]|max
+         ) }}
   when:
     - postgres_version is version('18', '>=')
     - "'bdr' in role"
 
-# “The formula for the correct minimal number of workers is: one per
-# PostgreSQL instance + one per database on that instance + two per BDR
-# enabled database + two per peer in the BDR group for each database.”
+# PGD 6 (6.5.1 and later) needs, for each BDR database (see bdr_compute_min_required() in
+# the PGD source, which is what `pgd cluster verify --settings` checks):
+# 6 background workers (supervisor, manager, consensus, task manager,
+# routing manager and connection manager), plus 2*(data peers)*(writers+2)
+# receivers and writers, plus 2*(peers) WAL senders, plus one for the
+# monitor. With N instances that is 7 + 2*(N-1)*(writers+3). We keep the
+# previous estimate as a floor so that existing values never go down, and
+# the extra twice_postgres_instances as headroom for other workers.
 
 - name: Calculate a base value for max_worker_processes
   set_fact:
@@ -926,7 +949,13 @@
         max_worker_processes|default(
           (
             ('bdr' in role)|ternary(
-              num_postgres_instances + 1*8 + 2*2 + 2*(num_postgres_instances-1),
+              [
+                num_postgres_instances + 1*8 + 2*2 + 2*(num_postgres_instances-1),
+                (bdr_version is version('6', '>='))|ternary(
+                  7 + 2*(num_postgres_instances-1)*(pgd_writers|int + 3),
+                  0
+                )
+              ]|max,
               0
             )
           ) + twice_postgres_instances
@@ -965,6 +994,24 @@
     - upstream_primary is defined
     - upstream_max_worker_processes is defined
     - upstream_max_worker_processes|int > max_worker_processes|int
+
+# A hot standby refuses to start if its max_wal_senders is lower than the
+# primary's, and the primary's value can now be higher than the one
+# calculated for a replica (which has no 'bdr' role).
+
+- name: Raise max_wal_senders and max_replication_slots on replicas if required
+  set_fact:
+    max_wal_senders: "{{ [max_wal_senders|int, upstream_wal_senders|int]|max }}"
+    max_replication_slots: >-
+      {{ [max_replication_slots|int, upstream_slots|int]|max }}
+  vars:
+    upstream_wal_senders:
+      "{{ hostvars[upstream_primary].get('max_wal_senders', 0) }}"
+    upstream_slots:
+      "{{ hostvars[upstream_primary].get('max_replication_slots', 0) }}"
+  when:
+    - "'replica' in role"
+    - upstream_primary is defined
 
 - name: Ensure replicas have the same postgres_tablespaces as primary
   assert:

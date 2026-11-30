@@ -117,8 +117,9 @@ By default, TPA calculates `max_replication_slots` and
 `max_wal_senders` from the number of Postgres instances in the
 cluster (accounting for `bdr.writers_per_subscription` on BDR/PGD
 clusters, since Parallel Apply requires an extra replication origin
-per writer). You can override either by setting the variable
-directly:
+per writer; with PGD 6, one more per subscription for the fast-track
+writer, as reported by `bdr.get_min_required_settings()`). You can
+override either by setting the variable directly:
 
 ```yaml
 cluster_vars:
@@ -160,9 +161,12 @@ control the number of simultaneously active replication origins. Before
 PostgreSQL 18, this was implicitly limited by `max_replication_slots`.
 
 For PGD clusters on PostgreSQL 18 and above, TPA sets
-`max_active_replication_origins` to `3 * number_of_nodes + 3`. This stays
-comfortably above the "3 per peer node" minimum
-[recommended by the EDB PGD documentation](https://www.enterprisedb.com/docs/pgd/latest/postgres-configuration/#postgres-settings),
+`max_active_replication_origins` to the larger of `3 * number_of_nodes + 3`
+and `2 * number_of_nodes * (writers + 1) + 3`, where `writers` is
+`bdr.writers_per_subscription`. This stays above the "3 per peer node"
+minimum
+[recommended by the EDB PGD documentation](https://www.enterprisedb.com/docs/pgd/latest/postgres-configuration/#postgres-settings)
+and above the minimum reported by `bdr.get_min_required_settings()`,
 leaving a safety margin for transient origins created during node join or
 sync operations.
 

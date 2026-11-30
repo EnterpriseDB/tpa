@@ -1,0 +1,24 @@
+- summary: Raise the default Postgres worker, slot and WAL sender limits to the PGD 6 minimums
+  description: |
+    For PGD 6 clusters, TPA now calculates the default values of
+    `max_worker_processes`, `max_replication_slots`, `max_wal_senders` and
+    (on PostgreSQL 18 and later) `max_active_replication_origins` from the
+    minimums that PGD 6 itself computes
+    (`bdr.get_min_required_settings()`). The previous defaults fell below
+    those minimums as the cluster grew: `max_worker_processes` from three
+    nodes, and `max_replication_slots` and `max_wal_senders` from five nodes
+    with the default of two writers per subscription. As a result
+    `pgd cluster verify --settings`, and therefore `tpaexec test`, reported
+    critical settings on clusters that were deployed or upgraded with PGD
+    6.5.1.
+
+    Values you set explicitly in `config.yml` are not changed. Clusters
+    that are not on PGD 6 keep their current defaults, and the defaults
+    never go down. Because these settings need a restart, running
+    `tpaexec deploy` on an existing PGD 6 cluster with enough nodes to hit
+    the new values restarts Postgres on its nodes. Physical replicas now
+    raise `max_wal_senders` and `max_replication_slots` to at least the
+    values of their upstream, as a hot standby requires.
+  type: bugfix
+  jira_tickets:
+  - TPA-1719
