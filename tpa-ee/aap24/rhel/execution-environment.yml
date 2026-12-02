@@ -9,7 +9,7 @@
 version: 3
 images:
   base_image:
-    name: 'registry.redhat.io/ubi9/python-312:9.9-1795320568'
+    name: 'registry.redhat.io/ubi9/python-312:9.9-1796170625'
 dependencies:
   python_interpreter:
     python_path: /usr/bin/python3.12
