@@ -195,6 +195,7 @@ jobs:
       gh-app-id: ${{ secrets.FOUNDATION_SECURITY_APP_ID }}
       cr-password: ${{ secrets.GH_SLONIK }}
       anchore-token: ${{ secrets.ANCHORE_CI_TOKEN }}
+      watchtower-api-token: ${{ secrets.WATCHTOWER_API_TOKEN }}
 
   publish:
     runs-on: ubuntu-latest
