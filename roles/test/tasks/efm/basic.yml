@@ -55,9 +55,13 @@
       efm_cluster_status_json is success and
       (sync_values|unique|length) == 1
     vars:
-      efm_cluster_info: "{{ efm_cluster_status_json.stdout|from_json }}"
+      # Do not name a task variable efm_cluster_info here: the "Format output"
+      # task below sets a fact with that name, and a fact takes precedence over
+      # task vars. A health check run earlier in the same playbook (for
+      # example before an EFM upgrade) would leave a stale fact that hides
+      # the fresh status and makes this loop retry until it fails.
       query: "{{ efm_version is version('5', '>=') | ternary('nodes.*.lsn', 'nodes.*.xlog') }}"
-      sync_values: "{{ efm_cluster_info|json_query(query) }}"
+      sync_values: "{{ efm_cluster_status_json.stdout|from_json|json_query(query) }}"
 
 
   - name: Format output
