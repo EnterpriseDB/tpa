@@ -1,0 +1,10 @@
+- summary: Add pgaudit and postgis extension support for Postgres 19
+  description: |
+    The postgis extension now defaults to postgis 3.7 on Postgres 19
+    and later, which is the version PGDG publishes for Postgres 19
+    (there is no postgis 3.6 package for it). The pgaudit package name
+    lookup also includes Postgres 19. You can still set
+    `default_postgis_version` to another supported version.
+  type: minor_change
+  jira_tickets:
+  - TPA-1710

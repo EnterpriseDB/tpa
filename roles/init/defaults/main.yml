@@ -101,8 +101,21 @@ supported_postgis_versions:
   - '3.4'
   - '3.5'
   - '3.6'
+  - '3.7'
 
-default_postgis_version: "{{ postgres_version is version('18','>=') | ternary('3.6', '3.5') }}"
+# PGDG ships only postgis 3.7 for community Postgres 19 (RPM package
+# postgis37_19; there is no postgis36_19). PostGIS 3.7 is the first
+# upstream release that supports Postgres 19, so it is the default for
+# every flavour on 19 and later. For the EDB flavours this is an
+# assumption, because their Postgres 19 packages are not published yet.
+# Postgres 18 defaults to 3.6 and earlier versions to 3.5.
+default_postgis_version: >-
+  {{
+    postgres_version is version('19','>=')
+    | ternary('3.7',
+              postgres_version is version('18','>=')
+              | ternary('3.6', '3.5'))
+  }}
 postgis_version_maj_min: "{{ default_postgis_version | split('.') }}"
 
 # This lookup table is a straightforward workaround for the package naming
@@ -117,6 +130,7 @@ pgdg_pgaudit_version:
   "16": ""
   "17": ""
   "18": ""
+  "19": ""
 
 edb_pgaudit_version:
   "13": "1"
@@ -125,6 +139,12 @@ edb_pgaudit_version:
   "16": "16"
   "17": "17"
   "18": "18"
+  # Both entries of pgaudit_package_name are rendered whenever it is used,
+  # including the 'gte_16' entry that reads this table, so a key must exist
+  # for every Postgres version TPA accepts, even when the package comes
+  # from the PGDG repos and this value is not used. The value follows the
+  # 16 to 18 pattern; it is only used with EDB repositories.
+  "19": "19"
 
 # The EDB repos changed the naming convention for pgaudit packages
 # for version 16 and beyond. The PGDG repos remain consistent in
