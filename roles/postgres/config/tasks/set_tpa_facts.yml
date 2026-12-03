@@ -13,6 +13,26 @@
     object_varname: postgres_config
     object_contents: "{{ _tpa_postgres_config }}"
 
+# PostgreSQL 19 removed the escape_string_warning GUC, and a server
+# refuses to start if its configuration (or, under Patroni, the DCS
+# parameters rendered from postgres_config) contains an unknown
+# parameter. The setting therefore cannot live in conf_tpa.yml, which is
+# applied unconditionally; it is added here only for earlier versions.
+# This is kept in step with the version check in tpa.conf.j2. A value
+# set by the user via the escape_string_warning variable is ignored on
+# 19 and later; postgres_conf_settings is merged in afterwards and is
+# not filtered.
+
+- name: Update postgres `escape_string_warning` setting if necessary
+  include_role:
+    name: config/add_to_obj
+  vars:
+    object_varname: postgres_config
+    object_contents:
+      escape_string_warning: "{{ escape_string_warning|default('on') }}"
+  when:
+    postgres_version is version('19', '<')
+
 - name: Update postgres `log_min_messages` setting if necessary
   include_role:
     name: config/add_to_obj

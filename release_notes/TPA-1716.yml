@@ -1,0 +1,11 @@
+- summary: Stop writing escape_string_warning for Postgres 19 and later
+  description: |
+    PostgreSQL 19 removed the `escape_string_warning` setting, and a
+    server whose configuration contains it does not start. TPA no longer
+    writes `escape_string_warning` to the Postgres configuration (or to
+    the Patroni parameters) when the Postgres version is 19 or later. A
+    value set through the `escape_string_warning` variable is ignored on
+    those versions. Earlier versions are unchanged.
+  type: bugfix
+  jira_tickets:
+  - TPA-1716

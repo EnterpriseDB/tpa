@@ -117,7 +117,12 @@ backslash_quote = {{ backslash_quote|default('safe_encoding') }}
 {% if postgres_version is version('9.6', '>=') and postgres_version is version('13', '<') %}
 default_with_oids = {{ default_with_oids|default('off') }}
 {% endif %}
+{# PostgreSQL 19 removed the escape_string_warning GUC, and a server
+   refuses to start if its configuration mentions an unknown parameter,
+   so the setting is only written for earlier versions. #}
+{% if postgres_version is version('19', '<') %}
 escape_string_warning = {{ escape_string_warning|default('on') }}
+{% endif %}
 lo_compat_privileges = {{ lo_compat_privileges|default('off') }}
 quote_all_identifiers = {{ quote_all_identifiers|default('off') }}
 standard_conforming_strings = {{ standard_conforming_strings|default('on') }}

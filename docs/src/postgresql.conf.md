@@ -154,6 +154,19 @@ Postgres restart even though the values actually in effect (from
 variables directly (as shown above) with the value you want in
 effect, rather than only under `postgres_conf_settings`.
 
+## escape_string_warning
+
+PostgreSQL 19 removed the `escape_string_warning` setting, and a
+server whose configuration mentions an unknown parameter refuses to
+start. For PostgreSQL 18 and earlier, TPA writes `escape_string_warning`
+(default `on`; set the variable of the same name to change it). For
+PostgreSQL 19 and later, TPA does not write the setting at all, and
+ignores any `escape_string_warning` variable you have set.
+
+Settings you list under `postgres_conf_settings` are written as given,
+so do not include `escape_string_warning` there for PostgreSQL 19 or
+later.
+
 ## max_active_replication_origins
 
 PostgreSQL 18 introduced the `max_active_replication_origins` GUC to
