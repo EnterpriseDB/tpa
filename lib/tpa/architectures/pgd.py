@@ -167,18 +167,16 @@ class PGD(Architecture):
                 bdr_node_group_options[opt] = self.args[opt]
 
         # we only need to populate bdr_node_groups if there are any options
-        # to put in it
+        # to put in it. Merge into any list already present (e.g. from
+        # --overrides-from) instead of replacing it.
         if bdr_node_group_options != {}:
-            cluster_vars.update(
-                {
-                    "bdr_node_groups": [
-                        {
-                            "name": self.bdr_safe_name(self.cluster_name()),
-                            "options": bdr_node_group_options,
-                        }
-                    ]
-                }
-            )
+            top_name = self.bdr_safe_name(self.cluster_name())
+            groups = cluster_vars.setdefault("bdr_node_groups", [])
+            top = next((g for g in groups if g.get("name") == top_name), None)
+            if top is None:
+                top = {"name": top_name}
+                groups.append(top)
+            top.setdefault("options", {}).update(bdr_node_group_options)
 
     def bdr_safe_name(self, name):
         """

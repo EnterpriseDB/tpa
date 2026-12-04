@@ -6,8 +6,10 @@
 
 import shutil
 import os
+import re
 
 import pytest
+import yaml
 
 from tpa.architectures.pgd_s import PGDS
 from tpa.architectures.pgd_x import PGDX
@@ -671,6 +673,62 @@ class TestPGDXArchitecture:
         try:
             configured = ConfiguredCluster(PGDX, argv, cluster_path)
             assert configured.cluster_vars["postgres_flavour"] == expected
+        finally:
+            cleanup(cluster_path)
+
+    @pytest.mark.parametrize(
+        "extra_argv, override_options, expected_options",
+        [
+            # Connection Manager flag + override with only an extra group
+            (["--read-write-port", "6432"], None, {"read_write_port": 6432}),
+            # Override options on the top group are kept next to the flag's
+            (
+                ["--read-write-port", "6432"],
+                {"default_commit_scope": "local"},
+                {"read_write_port": 6432, "default_commit_scope": "local"},
+            ),
+            # The explicit flag wins over the same key in the override
+            (
+                ["--read-write-port", "6432"],
+                {"read_write_port": 1111},
+                {"read_write_port": 6432},
+            ),
+            # No Connection Manager flag: override entries are still kept
+            ([], None, {}),
+        ],
+    )
+    def test_pgdx_overrides_from_keeps_bdr_node_groups(
+        self, tmp_path, extra_argv, override_options, expected_options
+    ):
+        """Regression test for TPA-1590: PGD.update_cluster_vars() replaced the
+        whole bdr_node_groups list, dropping entries from --overrides-from."""
+        cluster_path = CONFIG_PATH["PGDX"]
+        cluster_name = os.path.basename(cluster_path)
+        top_name = re.sub("[^a-z0-9_-]", "_", cluster_name.lower())
+        groups = [{"name": "tpa1590_extra_group"}]
+        if override_options:
+            groups.insert(0, {"name": top_name, "options": override_options})
+        override_file = tmp_path / "overrides.yml"
+        override_file.write_text(
+            yaml.safe_dump({"cluster_vars": {"bdr_node_groups": groups}})
+        )
+        argv = (
+            self.STANDARD_PGDX_ARGV
+            # global routing keeps Connection Manager options on the top group
+            + ["--pgd-routing", "global"]
+            + extra_argv
+            + ["--overrides-from", str(override_file)]
+        )
+        cleanup(cluster_path)
+        try:
+            configured = ConfiguredCluster(PGDX, argv, cluster_path)
+            result = configured.cluster_vars["bdr_node_groups"]
+            names = [g["name"] for g in result]
+            assert "tpa1590_extra_group" in names
+            assert names.count(top_name) == 1
+            top = next(g for g in result if g["name"] == top_name)
+            for key, value in expected_options.items():
+                assert top["options"][key] == value
         finally:
             cleanup(cluster_path)
 
