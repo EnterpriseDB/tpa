@@ -732,6 +732,62 @@ class TestPGDXArchitecture:
         finally:
             cleanup(cluster_path)
 
+    @pytest.mark.parametrize("routing", ["local", "global"])
+    def test_pgdx_overrides_from_merges_subgroups(self, tmp_path, routing):
+        """TPA-1590: override subgroups are kept, and one with the same name as
+        a generated location subgroup is merged, not duplicated."""
+        cluster_path = CONFIG_PATH["PGDX"]
+        top_name = re.sub("[^a-z0-9_-]", "_", os.path.basename(cluster_path).lower())
+        override_file = tmp_path / "overrides.yml"
+        override_file.write_text(
+            yaml.safe_dump(
+                {
+                    "cluster_vars": {
+                        "bdr_node_groups": [
+                            {"name": "tpa1590_custom_sub"},
+                            {
+                                "name": "first_subgroup",
+                                "options": {
+                                    "check_constraints": False,
+                                    "read_only_port": 7000,
+                                },
+                            },
+                        ]
+                    }
+                }
+            )
+        )
+        argv = self.STANDARD_PGDX_ARGV + [
+            "--pgd-routing",
+            routing,
+            "--read-write-port",
+            "6432",
+            "--overrides-from",
+            str(override_file),
+        ]
+        cleanup(cluster_path)
+        try:
+            configured = ConfiguredCluster(PGDX, argv, cluster_path)
+            groups = configured.cluster_vars["bdr_node_groups"]
+            names = [g["name"] for g in groups]
+            assert "tpa1590_custom_sub" in names
+            assert names.count("first_subgroup") == 1
+            assert names.count(top_name) == 1
+            sub = next(g for g in groups if g["name"] == "first_subgroup")
+            # override keys survive, generated keys are added
+            assert sub["options"]["check_constraints"] is False
+            assert sub["options"]["read_only_port"] == 7000
+            assert sub["options"]["location"] == "first"
+            assert sub["parent_group_name"] == top_name
+            target = (
+                sub
+                if routing == "local"
+                else next(g for g in groups if g["name"] == top_name)
+            )
+            assert target["options"]["read_write_port"] == 6432
+        finally:
+            cleanup(cluster_path)
+
     def test_pgdx_overrides_from_merges_into_cluster(self, tmp_path):
         """Regression test for TPA-1462: --overrides-from must not crash and
         the override values must be merged into the cluster configuration.

@@ -195,16 +195,23 @@ class PGDX(PGD):
         # Add location subgroups
         location_names = self.args["location_names"]
         for _location in location_names:
-            new_group = {
-                "name": self._sub_group_name(_location),
-                "parent_group_name": top_group,
-                "options": {
+            sub_name = self._sub_group_name(_location)
+            # Merge into a subgroup of the same name (e.g. from
+            # --overrides-from) instead of adding a duplicate entry.
+            sub_entry = next(
+                (g for g in existing_groups if g.get("name") == sub_name), None
+            )
+            if sub_entry is None:
+                sub_entry = {"name": sub_name}
+                existing_groups.append(sub_entry)
+            sub_entry.setdefault("parent_group_name", top_group)
+            sub_entry.setdefault("options", {}).update(
+                {
                     "location": _location,
                     "enable_routing": not routing_enabled,  # Opposite of parent
                     **cm_options,
-                },
-            }
-            existing_groups.append(new_group)
+                }
+            )
 
     def update_instances(self, cluster):
         instances = cluster.instances

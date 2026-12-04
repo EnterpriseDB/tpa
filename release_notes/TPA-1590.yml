@@ -5,7 +5,9 @@
     `bdr_node_groups` list replaced any `bdr_node_groups` entries supplied
     through `--overrides-from`, so extra node groups were silently dropped.
     The architecture's top-level group options are now merged into the
-    existing list, and the override's other groups are kept.
+    existing list, and the override's other groups are kept. For PGD-X, an
+    override subgroup with the same name as a location subgroup is now merged
+    with it instead of creating a duplicate entry.
   type: bugfix
   jira_tickets:
   - TPA-1590
