@@ -1,0 +1,11 @@
+- summary: Fix PGD-X minor upgrade on clusters that use global routing
+  description: |
+    `tpaexec upgrade` no longer aborts with "Invalid empty host name
+    provided" when it runs a minor upgrade on a PGD-X cluster configured
+    with `--pgd-routing global`. The upgrade now looks for the write leader
+    in the first node group that has routing enabled, instead of assuming
+    it is the second group in the list. It also stops with a clear message
+    if no write leader can be found.
+  type: bugfix
+  jira_tickets:
+  - TPA-1621

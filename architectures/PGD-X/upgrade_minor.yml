@@ -110,13 +110,37 @@
       become_user: "{{ postgres_user }}"
       become: yes
       vars:
-        group_name: "{{ bdr_node_groups[1]['name'] }}"
+        # Only a routing-enabled group elects a write leader. Under global
+        # routing that is the top-level group (every subgroup has
+        # enable_routing: false); under local routing it is the location
+        # subgroups. So pick the first group with enable_routing: true
+        # rather than assuming an index. try_subkey treats a group with no
+        # 'options' (or no 'enable_routing') as non-routing.
+        group_name: >-
+          {{ bdr_node_groups
+             | zip(bdr_node_groups
+                   | map('try_subkey', 'options.enable_routing', False)
+                   | map('bool'))
+             | selectattr('1')
+             | map(attribute='0')
+             | map(attribute='name')
+             | first
+             | default('') }}
 
     - name: Determine write leader
       set_fact:
         write_leader: "{{ pgd_group.stdout|from_json|json_query(leader_query) }}"
       vars:
         leader_query: "[?info=='Write Leader']|[0].value"
+
+    - name: Check that a write leader was found
+      assert:
+        that:
+        - write_leader is string
+        - write_leader != ''
+        fail_msg: >-
+          Could not determine the write leader: no routing-enabled node
+          group has an elected write leader (see `pgd group show`)
     when:
       inventory_hostname == first_bdr_primary
 
