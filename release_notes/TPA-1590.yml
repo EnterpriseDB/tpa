@@ -1,7 +1,7 @@
-- summary: Preserve `bdr_node_groups` entries from `--overrides-from` on PGD architectures
+- summary: Preserve `bdr_node_groups` entries from `--overrides-from` on PGD-X
   description: |
     When `tpaexec configure` was given a Connection Manager option such as
-    `--read-write-port` for a PGD-X or other PGD cluster, the generated
+    `--read-write-port` for a PGD-X, the generated
     `bdr_node_groups` list replaced any `bdr_node_groups` entries supplied
     through `--overrides-from`, so extra node groups were silently dropped.
     The architecture's top-level group options are now merged into the
