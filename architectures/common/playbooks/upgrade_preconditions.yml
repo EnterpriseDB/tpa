@@ -84,3 +84,26 @@
     when:
     - shared_instances|default([]) is not empty
     - _upgrade_all
+
+  - name: Warn that shared instances named in update_hosts will not be upgraded
+    debug:
+      msg: >-
+        {{ _shared_in_update_hosts|join(', ') }}
+        {{ _single|ternary('is', 'are') }}
+        named in update_hosts but
+        {{ _single|ternary('is', 'are') }}
+        managed by another cluster (pem_shared/barman_shared), so
+        {{ _single|ternary('it', 'they') }}
+        will not be upgraded by this run. The upgrade continues on the other
+        hosts in update_hosts; upgrade the shared
+        {{ _single|ternary('instance', 'instances') }}
+        from the cluster that deployed
+        {{ _single|ternary('it', 'them') }}.
+    vars:
+      _shared_in_update_hosts: >-
+        {{ update_hosts|split(',')|map('trim')|intersect(shared_instances|default([]))|list }}
+      _single: "{{ _shared_in_update_hosts|length == 1 }}"
+    run_once: true
+    when:
+    - update_hosts is defined
+    - _shared_in_update_hosts is not empty

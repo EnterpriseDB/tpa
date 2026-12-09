@@ -5,8 +5,7 @@
 # A shared PEM or Barman server ('pem_shared' or 'barman_shared' set to
 # 'true' in config.yml) is managed by another cluster and is never
 # upgraded from this one; the preconditions refuse an explicit request
-# to upgrade a component that lives on it, and check that PEM agents
-# would not be upgraded past a shared PEM server.
+# to upgrade a component that lives on it.
 - name: Import upgrade precondition checks
   import_playbook: "{{ tpa_dir }}/architectures/common/playbooks/upgrade_preconditions.yml"
 

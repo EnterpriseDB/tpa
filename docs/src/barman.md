@@ -350,6 +350,15 @@ Barman or shared PEM clusters](tpaexec-upgrade.md#shared-barman-or-shared-pem-cl
   that back up the cluster being upgraded, and the pg-backup-api health
   check is not run against the shared Barman server.
 
+- The scheduled backups are resumed at the end of the upgrade. If the
+  upgrade stops after the pre-upgrade checks and before that point,
+  they stay paused: the cron entries in `/etc/cron.d/<backup_name>`
+  keep the `#TPA-UPGRADE-PAUSED` prefix. Run `tpaexec upgrade` again
+  until it completes, which resumes them. Or, to resume them without
+  an upgrade, remove the `#TPA-UPGRADE-PAUSED ` prefix (including the
+  space after it) from the `barman backup` lines of this cluster's
+  servers in that file.
+
 ## Minor update using `tpaexec upgrade`
 
 When trying to upgrade to a specific package version, ensure the

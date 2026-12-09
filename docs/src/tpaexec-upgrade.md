@@ -389,7 +389,10 @@ it. The upgrade otherwise proceeds normally for the rest of the cluster:
   scheduled backups of other clusters using the same server are left
   running. The pre- and post-upgrade Barman health checks cover only
   the servers that back up this cluster, and the pg-backup-api health
-  check is not run against a shared Barman server.
+  check is not run against a shared Barman server. If the upgrade
+  stops before it completes, these backups stay paused until you run
+  the upgrade again to the end; see [Barman](barman.md) for how to
+  resume them by hand.
 
 - PEM is upgraded agents first, then server, following EDB's [PEM
   upgrade instructions](https://www.enterprisedb.com/docs/pem/latest/upgrading/upgrading_pem_installation/upgrading_pem_installation_linux_rpm/).
