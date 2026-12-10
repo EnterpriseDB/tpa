@@ -38,39 +38,11 @@
       - listen_address
       - port
       - hot_standby
-    # Patroni passes its own built-in default for max_locks_per_transaction
-    # (64) on the postmaster command line whenever the parameter is absent
-    # from the DCS, and its default table has not been updated for
-    # Postgres 19, whose default is 128. Left alone, Patroni would give a
-    # PG19 cluster half the lock table of a stock server.
-    #
-    # It would also leave the replica with a pending restart. TPA creates
-    # the primary and clones the replica before Patroni takes over, while
-    # Postgres still runs with its own default (128), so the replica's
-    # pg_control records 128. A standby cannot start with a lower value
-    # than the one in its pg_control, so Patroni starts it with 128
-    # instead of its configured 64 and flags a pending restart.
-    #
-    # The Postgres 19 default is therefore supplied here, as the first
-    # (lowest priority) layer of the combine below, so a value set by the
-    # user in `postgres_conf_settings` (part of `postgres_config`) still
-    # wins. This only affects clusters managed by Patroni: it is added to
-    # the Patroni DCS parameters and not to `postgres_restart_config`,
-    # which is shared with clusters that have no Patroni, where Postgres
-    # already applies its own default.
-    #
-    # See https://github.com/patroni/patroni/issues/3760
-    _max_locks_default: "{{
-        {'max_locks_per_transaction': 128}
-        if postgres_version is version('19', '>=')
-        else {}
-      }}"
     object_varname: patroni_dynamic_conf
     object_contents:
       postgresql:
         parameters: "{{
-            _max_locks_default
-            |combine(postgres_config)
+            postgres_config
             |combine(
               postgres_restart_config
             )

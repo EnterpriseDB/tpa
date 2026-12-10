@@ -191,29 +191,6 @@ used to generate `postgresql.conf` with the setting
 * You cannot change the location of Postgres config files with the
   setting `postgres_conf_dir`.
 
-### Default for `max_locks_per_transaction` on Postgres 19
-
-When a value is missing from the DCS, Patroni starts Postgres with its
-own built-in default. For `max_locks_per_transaction` that default is
-64, while the Postgres default is 128 from Postgres 19 onwards. To give
-a Patroni cluster the same lock table size as a standalone server, TPA
-adds `max_locks_per_transaction: 128` to the DCS settings for
-Postgres 19 and later. It does this for every cluster that uses
-Patroni, and for no other cluster.
-
-To use a different value, set it in `postgres_conf_settings`. It takes
-precedence over the TPA default:
-
-```yaml
-cluster_vars:
-  postgres_conf_settings:
-    max_locks_per_transaction: 256
-```
-
-Changing this parameter requires a restart of Postgres. Patroni reports
-it as a pending restart until the nodes have been restarted, for
-example with `patronictl restart`.
-
 ### Patroni configuration in TPA `config.yml`
 
 You can override single values:
