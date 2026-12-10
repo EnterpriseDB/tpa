@@ -728,7 +728,7 @@ procedure](/pgd/latest/upgrades/upgrading-postgres-and-pgd/pgd5-to-pgd6/#moving-
 #### Standalone pgd-proxy nodes
 
 !!! Warning Do not use without an EDB-agreed migration plan
-`PGD 6`'s Connection Manager is part of the BDR/Postgres extension and
+`PGD 6`'s Connection Manager is part of the `bdr` extension and
 runs on the `bdr` nodes. A standalone `pgd-proxy` instance runs no
 Postgres, so it cannot become a Connection Manager node, and a cluster
 with `pgd-proxy` on nodes separate from the `bdr` nodes does not fit
@@ -979,17 +979,17 @@ support clusters running different versions across data nodes.
 
 - For **PGD-Always-ON/BDR-Always-ON**, this is supported **only** during minor version upgrades.
 
-- For a **BDR-Always-ON cluster (BDR 4) upgraded directly to PGD-X (PGD 6)**, it is supported as
-described in [Upgrading from BDR 4 to PGD 6 in several batches](#upgrading-from-bdr-4-to-pgd-6-in-several-batches).
+- For a **BDR-Always-ON cluster (PGD 4) upgraded directly to PGD-X (PGD 6)**, it is supported as
+described in [Upgrading from PGD 4 to PGD 6 in several batches](#upgrading-from-pgd-4-to-pgd-6-in-several-batches).
 
 ### Best Practice for PGD-Always-ON/BDR-Always-ON
 
 When performing a minor upgrade on a subset of PGD nodes, it is highly recommended to update the **RAFT leader nodes last**. This strategy avoids potential issues with post-upgrade checks while the cluster is running mixed versions of PGD.
 
-### Upgrading from BDR 4 to PGD 6 in several batches
+### Upgrading from PGD 4 to PGD 6 in several batches
 
 After `tpaexec reconfigure --architecture PGD-X` has converted a BDR-Always-ON cluster running
-BDR 4.4 or later, `tpaexec upgrade` upgrades it straight to PGD 6 and replaces HARP with the built-in
+PGD 4.4 or later, `tpaexec upgrade` upgrades it straight to PGD 6 and replaces HARP with the built-in
 Connection Manager. You can run this upgrade in several batches, each selecting some of the nodes
 with `update_hosts`, and repeat the command until every node has been upgraded:
 
@@ -999,7 +999,7 @@ tpaexec upgrade ~/clusters/speedy -e update_hosts=quaver,quartz,zipper
 ```
 
 Each batch upgrades the selected nodes one at a time, in the same way as a full run. The move from
-HARP to Connection Manager is a change to the whole cluster, so TPA does it only once every BDR node
+HARP to Connection Manager is a change to the whole cluster, so TPA does it only once every `bdr` node
 runs PGD 6. TPA asks each node for its version (`bdr.bdr_version()`) at that point; it does not
 rely on which hosts you selected, and a node that cannot be reached counts as not upgraded.
 Until the last node is upgraded:
@@ -1016,11 +1016,11 @@ anyway, and they are left alone in earlier batches even if you include them.
 Before you start, read [Planning your upgrade](https://www.enterprisedb.com/docs/pgd/latest/upgrades/planning_upgrade/)
 in the PGD documentation. In particular:
 
-- The cluster runs mixed BDR 4 and PGD 6 nodes between batches. Keep that period as short as you can,
+- The cluster runs mixed PGD 4 and PGD 6 nodes between batches. Keep that period as short as you can,
   take a backup first, and check cluster health after each batch. Downgrades are not supported.
 - CAMO pairs are removed before their nodes are upgraded and are recreated as commit scopes once the
   upgrade is complete, so CAMO protection is not active during the mixed period.
-- Schema changes (DDL) on an upgraded node can be rejected while a BDR 4 node is still in the group, with
+- Schema changes (DDL) on an upgraded node can be rejected while a PGD 4 node is still in the group, with
   `cannot not use "bdr.default_replica_identity=auto" on BDR group which contains nodes older than 5`.
   Postpone schema changes until the last batch is complete. Ordinary data changes are not affected.
 - If clients connect to Connection Manager over TLS, set `ssl = on` on every node before you upgrade

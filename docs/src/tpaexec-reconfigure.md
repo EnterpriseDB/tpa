@@ -49,7 +49,7 @@ The following arguments enable the cluster's architecture to be changed:
 `--architecture PGD-X` accepts two starting points: a cluster already
 reconfigured to `PGD-Always-ON` with Connection Manager enabled (via
 `--enable-connection-manager`, below), or a `BDR-Always-ON` cluster
-running BDR 4.4 or later, which this command converts straight to
+running PGD 4.4 or later, which this command converts straight to
 `PGD-X` in one step, skipping the intermediate `PGD-Always-ON` and
 Connection Manager migration stops.
 
