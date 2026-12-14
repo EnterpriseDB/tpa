@@ -1,9 +1,0 @@
-- summary: Add direct upgrade path from PGD 4 to PGD 6
-  description: |
-    Clusters running BDR/PGD version 4 with HARP can now be upgraded
-    straight to PGD 6, migrating the proxy layer from HARP to the
-    built-in Connection Manager in a single `tpaexec upgrade` run,
-    without stopping at PGD 5 as an intermediate step.
-  type: notable_change
-  jira_tickets:
-  - TPA-1568
