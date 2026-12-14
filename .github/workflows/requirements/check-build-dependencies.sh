@@ -126,21 +126,46 @@ function wheel_in_index {
     exit 1
 }
 
+# Waits until every given wheel is listed by the index. Cloudsmith reports a
+# package as synchronised before its simple index page lists it, and
+# pip-compile would then fail to find the freshly pushed version.
+function wait_for_wheels_in_index {
+    local wheel attempt
+    for wheel in "$@"; do
+        for attempt in $(seq 1 30); do
+            if wheel_in_index "$wheel"; then
+                continue 2
+            fi
+            echo "Waiting for $(basename "$wheel") to appear in the index ($attempt/30)"
+            sleep 10
+        done
+        echo "WARNING: $(basename "$wheel") still not listed in the index after 5 minutes" >&2
+    done
+}
+
 function check_any_wheel_created_and_upload {
     # upload the wheels missing from the index. $PIP_DEST also holds wheels pip
     # only downloaded from our index, those must not be pushed again.
     local wheel
+    local -a pushed=()
     while IFS= read -r wheel; do
         if wheel_in_index "$wheel"; then
             echo "Skipping $wheel, already in the index"
             continue
         fi
         echo "$wheel"
-        $VENV/bin/cloudsmith push python --error-retry-max 5 \
+        if $VENV/bin/cloudsmith push python --error-retry-max 5 \
             --api-key "$CLOUDSMITH_BUILD_DEPENDENCIES_API_KEY" -v \
-            enterprisedb/build-dependencies "$wheel" ||
+            enterprisedb/build-dependencies "$wheel"; then
+            pushed+=("$wheel")
+        else
             echo "WARNING: push of $wheel failed"
+        fi
     done < <(find "$PIP_DEST" -name '*.whl' | sort)
+
+    if [[ ${#pushed[@]} -gt 0 ]]; then
+        wait_for_wheels_in_index "${pushed[@]}"
+    fi
 }
 
 function generate_new_requirements_file {
