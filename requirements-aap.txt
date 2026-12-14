@@ -6,28 +6,28 @@
 #
 ansible-core==2.16.20
     # via -r requirements.in
-boto3==1.43.125
+boto3==1.44.23
     # via -r requirements.in
-botocore==1.43.125
+botocore==1.44.23
     # via
     #   boto3
     #   s3transfer
-certifi==2026.10.23
+certifi==2026.11.20
     # via
     #   -r requirements.in
     #   requests
 cffi==2.1.1
     # via cryptography
-charset-normalizer==3.5.2
+charset-normalizer==3.5.3
     # via requests
-cryptography==50.0.2
+cryptography==51.0.1
     # via
     #   -r requirements.in
     #   ansible-core
     #   secretstorage
 docker==7.2.0
     # via -r requirements.in
-idna==3.20
+idna==3.22
     # via requests
 jaraco-classes==3.4.0
     # via keyring
@@ -57,9 +57,9 @@ more-itertools==11.2.1
     #   jaraco-functools
 netaddr==1.3.0
     # via -r requirements.in
-packaging==26.3
+packaging==26.4
     # via ansible-core
-passlib==1.7.4
+passlib==1.9.6
     # via -r requirements.in
 psutil==7.2.2
     # via -r requirements.in
@@ -69,7 +69,7 @@ python-dateutil==2.9.0.post0
     # via
     #   -r requirements.in
     #   botocore
-pyyaml==6.0.3
+pyyaml==6.0.4
     # via
     #   -r requirements.in
     #   ansible-core

@@ -4,99 +4,102 @@
 #
 #    pip-compile --generate-hashes --output-file=requirements/dep.txt requirements/dep.in
 #
-build==1.6.1 \
-    --hash=sha256:51cc11666391ab6f092070437ac747002ff46f3e4113a3622177ee6b488bfc53 \
-    --hash=sha256:ecd351a4be9d35a9eaaba244a7687143c9c7d4aea6ac964e7e7ddab20cbcf4e7
-    # via nab-project
 installer==1.1.0 \
     --hash=sha256:5adc0c01ce62d809989e246987cd68944fe5df8af562d0358f65b2ab15cb5de7 \
     --hash=sha256:f55f5728ff61d3dd54dbc5a397cf3f7307cb64b180c20b72afbebf01c9e2c8a0
     # via nab-project
-nab==0.0.26 \
-    --hash=sha256:04d6d5c4dd94a414c3fe49e948bb8fdfcbc8b6ccf819e053b5649c8742a289a3 \
-    --hash=sha256:daaf8c393f62e74cdb60d3988273858f95240e2e5a7dd286d2248f8249dbce2f
+nab==0.0.34 \
+    --hash=sha256:c46dd39cd85d687dfe7460f44d00957000a1831e70b638272e5fbbd6ae03193f \
+    --hash=sha256:e9b6a0b3632e65b87c87842edef6f5dd931ec3f3f6c268eeab6bfb38a6744b9f
     # via pipdeptree
-nab-index==0.0.26 \
-    --hash=sha256:24e8033f17d8c68cf98808bbf90649a0a41cb4d07d1ccdc774cbfe269837d8b4 \
-    --hash=sha256:62c371d372da572d4ec7d0e1a27f739d440f06c585e4071c67ce3506a7d31f18
-    # via
-    #   nab
-    #   nab-project
-    #   pipdeptree
-nab-markersets==0.0.26 \
-    --hash=sha256:188d29caad710ef37033e3494cef3e5b4ee61b10dd5ee0d5ef488099d3759590 \
-    --hash=sha256:7b2ac121f07e2d863e6338eb9bf2fb60c8a4ba4d72d91071c1b9ea53c5d4a2b8
+nab-candidates==0.0.34 \
+    --hash=sha256:a556eff0ebb5fa337405b29015c1affc4b25bb7fc7350b3182a08c80963fc424 \
+    --hash=sha256:afc3834979e187b3f1737afd61b2c94c955b4ce71cfdd86fbc0c4a3bb131d1cc
     # via
     #   nab
     #   nab-project
     #   nab-provider
-nab-project==0.0.26 \
-    --hash=sha256:1030f36b1f26d81a82f4a5e812143210cd4148b5d43e65754e2fdde5b4f28e63 \
-    --hash=sha256:50cf76ba90e372ffc79ca2181ce601a51c357f96173595b96140ccd2254b34d6
+nab-index[urllib3]==0.0.34 \
+    --hash=sha256:60e29805468a5c3c3b6594b490eb196049b018e0032464a11760eaba27647dff \
+    --hash=sha256:89b6e470b2b91045f4dc996ab9ba4d57137ce40d012a915952bf335f2ebdac38
+    # via
+    #   nab
+    #   nab-project
+    #   nab-provider
+    #   pipdeptree
+nab-markersets==0.0.34 \
+    --hash=sha256:1eca361c2c360fdf657cf4231358e4b4288dfbb8b0a957c1bd7bfd239581bf86 \
+    --hash=sha256:462a0980dad48942dfeb0eb4722b909f46afe027e7cabb38196a8ca0fe9f5c20
+    # via
+    #   nab
+    #   nab-project
+    #   nab-provider
+nab-project==0.0.34 \
+    --hash=sha256:5fb3189bb66131968ffb1761e97932b2d17892d6297fd7f2523bf9f123447306 \
+    --hash=sha256:d41f92af4ede47fdd589aa5f4fbf1297105d7f591da5b61fbb0a714bc2ca3afb
     # via
     #   nab
     #   pipdeptree
-nab-provider==0.0.26 \
-    --hash=sha256:1bbd52ae14815edee45ae845c97af3802ce742f3f146b52104648e77f52d5bea \
-    --hash=sha256:a843aa86943797fd48652bf9379a27ae0e7b36fb015c66e33d7021578fbd1d74
+nab-provider==0.0.34 \
+    --hash=sha256:95351e7e97e262857155344a9a23c12dd50358071bfea8a6d3e85607181f2295 \
+    --hash=sha256:defb3280205c9cc77bf5f5f837dcf63d8f7e37d18a63adad9f8b740a27f058dd
     # via
     #   nab
-    #   nab-index
     #   nab-project
-nab-resolver==0.0.26 \
-    --hash=sha256:57e6881324065bbbd68703aad70bc7b8ee08b0c6ec4b30556682b5551d92a3cb \
-    --hash=sha256:f3514fbd15bfea6f48e01fe42b7afc1f47a2e2b684a755c0cdc984b8c7217e83
+nab-resolver==0.0.34 \
+    --hash=sha256:37426997dc957a5f290a4380b503be1f2447924475d05671afa813f02a508d26 \
+    --hash=sha256:e6622bea8c5c1fc7c8887cb61d85056b69ecfc1e3c90d0f68a470aaa2b4b97bf
     # via
     #   nab
+    #   nab-candidates
+    #   nab-project
+    #   nab-provider
+packaging==26.4 \
+    --hash=sha256:81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2 \
+    --hash=sha256:c4b671c41ddb9bf26e543c37723610d28fb6bf7affc4da17cf048d419d2c062a
+    # via
+    #   nab
+    #   nab-candidates
     #   nab-index
     #   nab-markersets
     #   nab-project
     #   nab-provider
-packaging==26.3 \
-    --hash=sha256:94edc256424af38762eb31306eed28beb9f0efc50a8837492c9d6fd6004aed79 \
-    --hash=sha256:d7193f7c8e4e93f444fde0262bf90af30e16fa0ad0ad44cb553c87339b23cd1c
-    # via
-    #   build
-    #   nab-index
-    #   nab-project
-pipdeptree==4.2.16 \
-    --hash=sha256:00fe62154bc559fcfd474e7460cfa8f8f0a9041fcc450cb014db5fb278d53d56 \
-    --hash=sha256:07b9fd1678bc7a6bc31ee2d8e80576a84ba9a43406b7aeee82acda965aefd383 \
-    --hash=sha256:08d57f02470273f60238bc064f095a97a803a9d86e1f7b247ccd029f60037cd4 \
-    --hash=sha256:167abd3b9f212418b762511aac3010765e5df508ae662f5459aad93b84b2f78b \
-    --hash=sha256:2abdbf2acc908d1741a9b75856d27c04011198bd14be1f79fcb33573e19440fb \
-    --hash=sha256:3b1d1ae485ae4c5b0d8e5bfce9d858392aeb170b0566636631f5d2f5b74cef3a \
-    --hash=sha256:3b4ab4a39472b8ec1e67f8d25b8c6c11f245c35cd5607af9103cec84d84e7885 \
-    --hash=sha256:3d0913083c485e0e9786766dae693fc7087b618e67a6be1881884cc06d94229b \
-    --hash=sha256:649989b5191f90f27f460571d20b2230357738086b1c4ecf622dd99d158586b4 \
-    --hash=sha256:6f600ee85b96502deb9362b2b5a2cdad24aa335bc50555489f3d034a38a9c334 \
-    --hash=sha256:7a093caa495d252f8ae40ef3480f4cae8f056f1cde80a5f0bd7287bc99f8b2f8 \
-    --hash=sha256:80bf835d84a621b50e525585731ef395ee5e33fb62e1489a10fe0bda94e4f34c \
-    --hash=sha256:85287a3581b3d273aa3531a47a16e7a1d53726a44ea30c9817e1edc810ae94c5 \
-    --hash=sha256:888beabf7c2c184d0743ef2b2c52967b15d0920314aaf505c143caa521d9f645 \
-    --hash=sha256:92c2fbd7f02d5a41619a98aae816506d5e498454c0ef8676ce9bb492aeac2ce9 \
-    --hash=sha256:94f29f88eba39ad24e276aeabe50439ad5cb4e160217993b2ffd06ba1a7fda1d \
-    --hash=sha256:a231b106dca3be3210f519f39d63adafcc094c1403b030a3f81c7b205156d77f \
-    --hash=sha256:b0e5fe1289107c3d54333e01ce6a2e28c3fc7ba9c33974860e43fb2b13a6e095 \
-    --hash=sha256:b541a9e4f6c8cc9fa093875a819440ec5eddf0528c7a810a25cbd2743ce2233e \
-    --hash=sha256:bb6680f0b4211e0f6213c545f43b5cd34a98a1b0eba513d0c1ed69a9db02043c \
-    --hash=sha256:be22aa9e9d0d3d5535f13398017d5cd78d114c5460ced907e47705c3a85cb050 \
-    --hash=sha256:c2ea5abb0ba88672f866427d27d7ccfc58b9f5ce7f8a67cf51af16638b75bc49 \
-    --hash=sha256:c4efbefb3eb34aa0e9d1c2a0ae4295b0b686c4885d755dc0aced313a662728da \
-    --hash=sha256:c53800fe5efa7473a3069248e7e7c2f0d1c5f78259fc4c89ae725927b3176579 \
-    --hash=sha256:ce13a857a31c1fcd0cc07bc69cf141720325c62ca1bc9c08c68f31a9149ba88a \
-    --hash=sha256:ce7392ac8683a9189fca2d8ed2c9674ea4441a10e4bb54b530e28c0343e51944 \
-    --hash=sha256:d1297cf63bdb51ddf9b264163d73ce02e6a43292bf1c6c4fb7cc899bf2b7ad29 \
-    --hash=sha256:e0cbc0061320ed331415d8561bdc8f5a13a0c4d3e47358a0a6df370264e3cf97 \
-    --hash=sha256:f5974df3c16ab63fd5eb734e66943bd3bc2e3a2a050b56aa172ddbf1ea5cd260 \
-    --hash=sha256:fc0d996e8a5b37958b1ab91ec622c887872cd6413bb80b1972091169dea30404
+pipdeptree==4.2.21 \
+    --hash=sha256:01db95fd6a412ba4f3fd71395be71da6a139d9aff285e3ce5dd2cdf1bc91dda6 \
+    --hash=sha256:050c758f30e2d81c0be81aa734fa56cbb907c269fd43fbab15d92764f257f6b8 \
+    --hash=sha256:0b0fe345b30cc375c941d52252da2809e7c954db379e01be5fcb7d0b60bd4478 \
+    --hash=sha256:215d34ab9309259a7a5f7446578a7ddca83246a45af66f3ed83e43d8e8c35525 \
+    --hash=sha256:2ef6d1e75cf4330bdc53678e9abeb99704fbd654ddac68b0fc4acbbe1ed1d064 \
+    --hash=sha256:326953c514193c45e914115f4ef6b88e3ce2edf895b52d4e6f8d0e8e81c7b91e \
+    --hash=sha256:3995f17f83f659b60ff03cc764de7c9b4c345831ff75e25d2afc0033587a0b8d \
+    --hash=sha256:4211b1f6430f8f2fd367f9f73180e30972c9a89f172fb542b0dd3c8bb37f286a \
+    --hash=sha256:48c23d28f5019c00563518d5838b9b33df7856b6b495bfdd839ae0cf653cd48c \
+    --hash=sha256:6a2b8567b70be44b6737c24eff9960cb3b3ca89630205522a4dcaa0481a2a5bf \
+    --hash=sha256:73c4ea9138f4fb09e5439ad8c8a538cc283a07b8a77cb25e4bb0e28fd0cd8557 \
+    --hash=sha256:7554bab2e7cfc7343bd7dffeafbeade8fb52fea04578e943cbe0f94b13604750 \
+    --hash=sha256:7d8c404def02ccc7884c40273a4c395263a190f6be84b9ffcf736b4c479518f5 \
+    --hash=sha256:8618b383371390110f919d29ccd76162a4520dc6ac7485416d30cc0dadc20333 \
+    --hash=sha256:8e0907f375816a13be8f4791136cddf497d9da418334ccb98c77f9d872bb1b52 \
+    --hash=sha256:93cfdc60a94b25129a0526a8ae6e70c1de0573410fa752e3124d497cc18b3b5d \
+    --hash=sha256:96a69266402c9f7f8ceeb6f8aa8906940658bfd77befb7bc8da48b53fbab380b \
+    --hash=sha256:a24c4591df8b1e3f32128d4590598133bf7ae1c25461c02ed962d63ee1707d99 \
+    --hash=sha256:a7c207943e79c723a05784b2f5df4e4c1a18f99de3f7a1c5b48980a5f8fffd7d \
+    --hash=sha256:ace99ea9bdf99857dac81893f356d35e5992bd6d8b4d731589a3cc7a4dbfdc20 \
+    --hash=sha256:b29db0644409b0b132ddfd0cd0ceb03b132b6848ee0bfe562fad4008aa0e27c1 \
+    --hash=sha256:b8996a017c08b52d4ffeffb0425d0b49083f835ee67354875afb159cedc81a10 \
+    --hash=sha256:c2b9cfaefc7222694453fdb10f30883e2d166fb0c8b4694369de69f6af95d523 \
+    --hash=sha256:c5835a3121ed3679efdf538a39ab45627364e5031adf7bfc2538a69aae3e39e3 \
+    --hash=sha256:d5902311b0fdce88e72bfa566cebfd9f1b5e96ec1f2cf0b6538d578e643a1a4d \
+    --hash=sha256:dbdede2e5a2fc074e1a826e6299a67d56812976ae33e44c109a3405d1dbf3756 \
+    --hash=sha256:e428bff7e108bb9bcea1c03823729c1ee06f8bdd387bcdaf9a578d44002f6d63 \
+    --hash=sha256:eff5bc7c13434e0ec1d97bda3619039b043af671797662f7a231a53f71d10e2a \
+    --hash=sha256:f23e8952c5ab9eab4c9dd3856b1f7137337b0ccf1d91a7b4aa63aae950b77137 \
+    --hash=sha256:fc8197b7455f29714b12d7d5a917bab1f4672ae9389f818665c9a3475f67c5d7
     # via -r requirements/dep.in
 pyproject-hooks==1.3.3 \
     --hash=sha256:5fc53fdac9f7bd63fbcdc868fb5f90b4784d78a53a3d3388cd738b807441a20b \
     --hash=sha256:defda19b854fa0d3bd4f76ea4ddcba8abd7dcfcdd585a6690ade050744fc5f43
-    # via
-    #   build
-    #   nab-project
+    # via nab-project
 tomli==2.5.0 \
     --hash=sha256:069435bd5480429b98c5e5afb02ab21c219b6f0064680671c6dc0d46817346ea \
     --hash=sha256:0dc598040da8d42cf20f0be588ed7004f46db12a0ac6c32e03a59dccedaaadcd \
@@ -170,14 +173,6 @@ truststore==0.10.5 \
     --hash=sha256:30d36967ccaded5cbb38d602c433f53600036c79d502f4533a49b60a03bbefcd \
     --hash=sha256:9aaaedaefaf06d8b206278cf8b5012bc897f485a874503501e12d776df78951c
     # via nab-index
-typing-extensions==4.16.0 \
-    --hash=sha256:481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8 \
-    --hash=sha256:dc983d19a509c94dba722ee6abd33940f7c05a89e243c47e907eb4db6f1a43e5
-    # via
-    #   nab
-    #   nab-index
-    #   nab-project
-    #   nab-provider
 urllib3==2.8.0 \
     --hash=sha256:0cf3cae568d36aa9576b28dfb35f11328f1cb974ca7647d9475ebb86c75ac6e3 \
     --hash=sha256:63bf2ead4c879426ebf22ef2a781eeb4aa3b4ae798a0435506f8687fd5bb9b63

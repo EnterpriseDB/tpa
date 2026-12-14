@@ -4,10 +4,10 @@ cffi==2.1.1 \
     # via
     #   -r /out/requirements-ppc64le.in
     #   cryptography
-cryptography==50.0.2 \
-    --hash=sha256:a582ab2ae1d34f67112cadc86702774c9ea4374df6bca6afe672817203c99134 \
-    --hash=sha256:c5c48ea67a79773def345deaad061475c036da5399aa8de41cb7ee9a6904032d \
-    --hash=sha256:f265528741e048bce55c3463ed721fb0aa45a5888d8add8cfeccb3035451bbdc
+cryptography==51.0.1 \
+    --hash=sha256:3014ecec309c8d55716d36d0541d18f0bfaf6194e3651b3d4b0a9fe56163e2f7 \
+    --hash=sha256:7970f24785bcebf7e9d96238f4762ead3f07627baf8197730bca27cd7f262d30 \
+    --hash=sha256:b1748ebfe8a32c2540eccc4e6924f7029f8f689d5edf4a76121b00ce66c40198
     # via -r /out/requirements-ppc64le.in
 markupsafe==3.0.4 \
     --hash=sha256:bce1ba93f0bd8bfe90e5305c54ac89f3a9cb2ec735fdd66d2b2dbd967736cdf9 \
@@ -22,7 +22,7 @@ pycparser==3.12 \
     # via
     #   -r /out/requirements-ppc64le.in
     #   cffi
-pyyaml==6.0.3 \
-    --hash=sha256:5fdec68f91a0c6739b380c83b951e2c72ac0197ace422360e6d5a959d8d97b2c \
-    --hash=sha256:89ac10f9ecba3c05ee52e26e00b4a52f456374903c5b672f9b03565f49ac5671
+pyyaml==6.0.4 \
+    --hash=sha256:9e7ec9dc75cadd392fd687cc9b8ccf7dd59ada0a991e0d14ae0fad9ecdba00c3 \
+    --hash=sha256:a2777f9c022bd06a6563ab5a7d09a10cb5c63d5f2288c98bdf104cd5e1d5380f
     # via -r /out/requirements-ppc64le.in
