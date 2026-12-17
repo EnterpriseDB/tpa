@@ -7,6 +7,35 @@
     that:
     - role|contains('harp-proxy')
 
+# role_harp-proxy membership is never removed from inventory/config.yml
+# even after an upgrade (4to5/4to6) decommissions harp-proxy in favour of
+# pgd-proxy/Connection Manager -- see lib/tpa/transmogrifiers/bdr4pgdx.py
+# for why that's deliberate (upgrade_major_4to6.yml itself still needs
+# role_harp-proxy group membership mid-run). A later, separate `tpaexec
+# test` run re-reads `role` fresh from disk and would otherwise still
+# dispatch this test against a host with no harp-proxy left at all.
+# Check the live package state instead of trusting the static role. This
+# can't distinguish "legitimately decommissioned" from "never installed
+# when it should have been" -- both look identical from local state --
+# so don't silently skip: report the ambiguity loudly either way.
+- name: Check whether harp-proxy is still actually installed
+  package_facts:
+    manager: auto
+
+- name: Warn and skip harp-proxy tests if the package is no longer installed
+  debug:
+    msg: >-
+      This host is assigned role_harp-proxy, but the harp-proxy package is
+      not installed. Skipping harp-proxy tests. If an upgrade has already
+      decommissioned harp-proxy here (e.g. upgrade_major_4to6.yml's
+      "Clean up old services" play), this is expected. If harp-proxy was
+      supposed to still be active on this host, this indicates a
+      misconfiguration -- investigate rather than trusting this skip.
+  when: >
+    'harp-proxy' not in ansible_facts.packages|default({})
+
 - name: Run basic harp-proxy tests
   include_tasks:
     file: harp-proxy/basic.yml
+  when: >
+    'harp-proxy' in ansible_facts.packages|default({})

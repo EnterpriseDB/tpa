@@ -107,6 +107,21 @@ class PGD(Architecture):
         if bdr_version is None:
             bdr_version = default_bdr_versions.get(postgres_version)
 
+        if bdr_version is None:
+            # default_bdr_versions has no entry for this Postgres version,
+            # which means this architecture does not support it at all (as
+            # opposed to supporting it only with a different BDR version).
+            # Say so, and list what is supported, instead of reporting an
+            # unhelpful "BDR None".
+            supported_postgres = sorted(
+                {pg for pg, _ in self.supported_versions()}, key=int
+            )
+            raise PGDArchitectureError(
+                f"Postgres {postgres_version} is not supported by this "
+                "architecture; supported Postgres versions are "
+                f"{', '.join(supported_postgres)}"
+            )
+
         if (postgres_version, bdr_version) not in self.supported_versions():
             raise PGDArchitectureError(
                 f"Postgres {postgres_version} with BDR {bdr_version} is not supported"
@@ -152,18 +167,16 @@ class PGD(Architecture):
                 bdr_node_group_options[opt] = self.args[opt]
 
         # we only need to populate bdr_node_groups if there are any options
-        # to put in it
+        # to put in it. Merge into any list already present (e.g. from
+        # --overrides-from) instead of replacing it.
         if bdr_node_group_options != {}:
-            cluster_vars.update(
-                {
-                    "bdr_node_groups": [
-                        {
-                            "name": self.bdr_safe_name(self.cluster_name()),
-                            "options": bdr_node_group_options,
-                        }
-                    ]
-                }
-            )
+            top_name = self.bdr_safe_name(self.cluster_name())
+            groups = cluster_vars.setdefault("bdr_node_groups", [])
+            top = next((g for g in groups if g.get("name") == top_name), None)
+            if top is None:
+                top = {"name": top_name}
+                groups.append(top)
+            top.setdefault("options", {}).update(bdr_node_group_options)
 
     def bdr_safe_name(self, name):
         """

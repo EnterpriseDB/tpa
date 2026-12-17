@@ -44,16 +44,19 @@ from ..checkresult import CheckResult
 from ..exceptions import ConfigureError
 from ..transmogrifier import Transmogrifier, opt
 from .bdr4pgd5 import BDR4PGD5
-from .pgd5pgdx import PGD5PGDX
+from .bdr4pgdx import BDR4PGDX
 
 
 class Architecture(Transmogrifier):
     """Dispatches to other transmogrifiers based on architecture."""
 
     # Maps each target architecture to the specialist class that handles it.
+    # BDR4PGDX handles "PGD-X" for both source shapes it supports (already
+    # PGD-Always-ON, or straight from BDR-Always-ON) -- see bdr4pgdx.py for
+    # why a single class handles both rather than two entries here.
     _specialists = {
         "PGD-Always-ON": BDR4PGD5,
-        "PGD-X": PGD5PGDX,
+        "PGD-X": BDR4PGDX,
     }
 
     @classmethod

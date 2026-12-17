@@ -21,6 +21,14 @@ preload libraries)
   - pageinspect
   - pgstattuple
 
+TPA creates these with `CREATE EXTENSION` in the `postgres` and
+`template1` databases, so each one goes into the first schema on the
+session's `search_path` that exists. If the `search_path` has no
+existing schema, for example `"$user"` on its own when no schema has
+the name of the superuser, TPA creates the extensions in `public`
+instead. This also applies to extensions listed under
+`postgres_databases`, unless the entry sets `schema`.
+
 ## User defined extensions
 Additional extensions can be configured within `config.yml`, by
 specifying the extension name, any required shared preload entries and
@@ -74,5 +82,4 @@ entries to shared_preload_libraries.
 - postgis
 - pgaudit
 - passwordcheck
-- pgfs
-- pgaa
+- pgaa (requires `pgfs` to be listed as well)

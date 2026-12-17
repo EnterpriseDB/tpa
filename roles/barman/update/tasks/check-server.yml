@@ -1,0 +1,46 @@
+---
+
+# © Copyright EnterpriseDB UK Limited 2015-2026 - All rights reserved.
+
+# Health check for a Barman server that is shared with other clusters
+# (`barman_shared: true`). Unlike test/barman/basic.yml, which runs
+# `barman check all`, this checks only the servers that back up instances
+# of this cluster (target_backups), so that a problem with another
+# cluster's backups does not block this cluster's upgrade.
+
+# `barman check` requires the WAL receiver to be running, and the one for
+# this cluster's server exits whenever its primary is restarted (as it is
+# during an upgrade). The host's cron would start it again within a
+# minute; `barman cron` does the same thing right now. This is exactly
+# what runs from /etc/cron.d/barman anyway, so it does not disturb the
+# other clusters using this server (unlike removing the
+# /etc/tpa/barman-home-ok sentinel, which we never do on a shared server).
+- name: Start any WAL receiver that is not running
+  command: barman cron
+  become_user: "{{ barman_user }}"
+  become: yes
+  changed_when: false
+
+- name: Run barman check for the servers backed up for this cluster
+  command: barman check {{ target_backup_name }}
+  register: barman_check
+  ignore_errors: true
+  become_user: "{{ barman_user }}"
+  become: yes
+  loop: "{{ target_backups }}"
+  loop_control:
+    loop_var: target_backup_name
+
+- name: Run barman diagnose
+  command: barman diagnose
+  register: barman_diagnose
+  ignore_errors: true
+  become_user: "{{ barman_user }}"
+  become: yes
+
+- name: Fail if either of the above tasks failed
+  fail:
+    msg: "Barman check/diagnose failed"
+  when: >
+    barman_check is not successful
+    or barman_diagnose is not successful

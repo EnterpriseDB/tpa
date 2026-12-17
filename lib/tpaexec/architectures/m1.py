@@ -88,7 +88,7 @@ class M1(Architecture):
             "--efm-version",
             required=False,
             dest="efm_version",
-            default="5.1",
+            default="5.5",
             help="EFM version to be installed",
         )
 

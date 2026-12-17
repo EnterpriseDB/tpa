@@ -1,12 +1,866 @@
 ---
 
 # © Copyright EnterpriseDB UK Limited 2015-2026 - All rights reserved.
-#
-# This is a placeholder
 
-- name: Placeholder
-  hosts: localhost
-  gather_facts: false
+# This playbook performs a direct BDR 4 → PGD 6 major version upgrade for
+# PGD-X clusters, migrating the proxy layer from HARP straight to the
+# built-in Connection Manager (CM) without stopping at PGD 5 in between.
+# It requires that the cluster has been reconfigured from BDR-Always-ON
+# straight to PGD-X using `tpaexec reconfigure` beforehand (config.yml
+# already has bdr.enable_builtin_connection_manager set and a synthesised
+# bdr_node_groups hierarchy with routing enabled).
+#
+# The process is:
+# 1. Check that the cluster looks normal before doing anything (harp-proxy
+#    is still the active proxy at this point).
+# 2. Then, for each Postgres instance:
+#    a. Fence the node (via harp)
+#    b. Stop, update, and restart Postgres
+#    c. Unfence the node
+#    d. Wait for the cluster to settle before moving on
+# 3. Perform v6-specific tasks:
+#    a. Upgrade pgd-cli straight to the v6 line
+#    b. Repeat v6-specific BDR configuration: create node groups, set node
+#       kind/options, and enable routing -- this is the point at which
+#       Connection Manager actually starts routing traffic, since the
+#       node groups/routing options don't exist until now
+# 4. Retire harp-proxy now that Connection Manager is confirmed active,
+#    and completely remove harp (manager + proxy)
+# 5. Check that the cluster looks normal at the end
+#
+# Unlike upgrade_major_4to5.yml, there is no "stand up the new proxy"
+# step: Connection Manager is not a separate service, it's a GUC
+# (bdr.enable_builtin_connection_manager) on the bdr-hosting Postgres
+# itself, already present in config.yml before the upgrade starts. So
+# where upgrade_major_4to5.yml's "Update proxies" stage installs and
+# starts pgd-proxy, this playbook only has harp-proxy to retire.
+#
+# Also unlike upgrade_major_5to6.yml, we can't assert that Connection
+# Manager is already active as a *precondition*: for a 4→6 run, CM only
+# starts working once the (freshly-created) node groups have routing
+# enabled, which doesn't happen until the "Update BDR v6-specific
+# configuration" step below. So the equivalent assertion here is a
+# postcondition, checked once that step has run.
+#
+# Unlike upgrade_major_4to5.yml, this playbook does not part/rejoin
+# witness nodes after the per-node loop. That step exists in the 4to5
+# playbook (TPA-1142) specifically because the pgdproxy database role is
+# created via DDL on data nodes, and BDR's DDL replication filters out
+# witness nodes, so witnesses never receive it without a forced resync.
+# CM never creates a pgd-proxy database role, and the node-group/route_dsn
+# setup that CM does need is applied via per-node targeted calls rather
+# than replicated DDL, so the same gap shouldn't exist here. See TPA-1568
+# for the analysis. Not covered by a dedicated test, but exercised
+# incidentally many times during TPA-1596 testing: the gold/platinum CI
+# layouts (3-location, witness nodes included) completed this path
+# repeatedly without any CM/route_dsn setup failure attributable to a
+# witness node -- not a targeted confirmation, but nothing has
+# contradicted this analysis either.
+
+- name: Run BDR/PGD-specific health checks before upgrade
+  any_errors_fatal: true
+  max_fail_percentage: 0
+  become_user: root
+  become: yes
+  environment: "{{ target_environment }}"
+  hosts: role_bdr
   tasks:
-    - name: Placeholder
-      ansible.builtin.meta: noop
+  - name: Health checks on first_bdr_primary
+    when:
+      inventory_hostname == first_bdr_primary
+    block:
+    # The direct 4→6 jump requires a stricter floor than the 4→5 hop's
+    # 4.3 minimum (see upgrade_major_4to5.yml) -- BDR 4.4 or later is
+    # required to upgrade straight to PGD 6.
+    #
+    # On a later batch of a partial upgrade (update_hosts) some nodes
+    # already run PGD 6, and their version string ("PGD 6.5.1 Expanded")
+    # cannot be compared with "4.4". Those nodes have already passed this
+    # check, so only the nodes still on BDR 4 are looked at.
+    - name: Ensure that BDR major version upgrades start from a recent version of BDR v4
+      assert:
+        that: >-
+          all_bdr_versions|reject('match', '^PGD')
+          |select('version', '4.4', '<')|list is empty
+        fail_msg: >-
+          Please upgrade to at least BDR 4.4 before trying to upgrade
+          directly to PGD 6
+
+# As a precaution, we refuse to start any upgrade if harp-proxy is
+# unhealthy. Throughout the node-by-node loop below, harp-proxy remains
+# the active proxy -- there is no pgd-proxy stage in this migration path.
+
+- name: Check proxy status before upgrade
+  any_errors_fatal: true
+  max_fail_percentage: 0
+  become_user: root
+  become: yes
+  environment: "{{ target_environment }}"
+  hosts: role_harp-proxy:role_pgbouncer
+  tasks:
+
+  - name: Check harp-proxy
+    when: >
+      'harp-proxy' in role
+    block:
+    - name: Record harp-proxy endpoint DSN for monitoring
+      set_fact:
+        harp_proxy_endpoint:
+          "{{ bdr_node_route_dsn|dbname(bdr_database, user=postgres_user, port=harp_proxy_port) }}"
+
+    - name: Check harp-proxy status
+      include_role:
+        name: test
+        tasks_from: harp-proxy/basic.yml
+
+# Ascertain the status/health of PgBouncer, pg-backup-api and Barman BEFORE upgrade
+# If any fail, the upgrade playbook will bail out.
+# NOTE: The Barman WAL-receiver is stopped by a health-check task inside
+# this imported play (not afterwards), as we do not want new backup jobs
+# to start mid-upgrade.
+- name: Import pre-upgrade common-component health-checks
+  import_playbook: "{{ tpa_dir }}/architectures/common/playbooks/pre_upgrade_checks.yml"
+
+- name: Check if pgd-cli version can be upgraded
+  any_errors_fatal: true
+  max_fail_percentage: 0
+  become_user: root
+  become: yes
+  environment: "{{ target_environment }}"
+  hosts: role_bdr:role_pgdcli:&g_update_hosts
+  tasks:
+  - when:
+    - upgrade_selector|strict_selects('pgdcli') or upgrade_selector|strict_selects('all')
+    - ('bdr' in role and bdrdb_major_version is version('6', '<')) or 'pgdcli' in role
+    block:
+    - name: Define pgdcli package version if not defined in config.yml
+      set_fact:
+        pgdcli_package_version: "{{ bdr_package_version }}"
+      when:
+      - pgdcli_package_version is not defined
+      - bdr_package_version is defined
+
+    - name: Check if pgd-cli can be updated to specified package version
+      include_role:
+        name: pgdcli/pkg
+        tasks_from: check-update.yml
+      when: pgdcli_package_version is defined
+
+    - set_fact:
+        can_upgrade_pgdcli: "{{ pgdcli_package_update | default(true) }}"
+
+# We start a program that stays connected to the active harp-proxy
+# instances and repeatedly runs queries, reporting on any interruptions
+# (some brief interruptions are expected during fencing).
+- name: Start monitoring proxy downtime
+  any_errors_fatal: true
+  max_fail_percentage: 0
+  become_user: root
+  become: yes
+  environment: "{{ target_environment }}"
+  hosts: role_bdr
+  tasks:
+  - include_role:
+      name: test
+      tasks_from: proxy-monitor/start.yml
+    vars:
+      conninfos:
+        "{{ groups['role_harp-proxy']|default([])
+            |map('extract', hostvars, 'harp_proxy_endpoint')
+            |list }}"
+    when:
+      inventory_hostname == first_bdr_primary
+      and enable_proxy_monitoring
+
+# BDR4's CAMOv1 (synchronous-replication-based, bdr.camo_pairs) has no
+# BDR5/6 equivalent: bdr5/post-join.yml and bdr6/post-join.yml never call
+# bdr.remove_camo_pair(), only the commit-scope logic shared with BDR4 via
+# commit-scopes.yml. Left alone, a legacy CAMO pairing configured while
+# this cluster was still BDR-Always-ON would become a stale bdr.camo_pairs
+# catalog row once its nodes are upgraded to BDR6, where commit-scope CAMO
+# (already set up in bdr_commit_scopes/default_commit_scope by the
+# BDR4PGD5 reconfigure step that necessarily preceded this architecture)
+# takes over instead. Per
+# https://www.enterprisedb.com/docs/pgd/latest/upgrades/upgrading-pgd/pgd4-to-pgd6/#upgrading-camo-pairs,
+# deconfigure each pair before upgrading either of its two nodes. This
+# mirrors the "Remove unwanted CAMO pair" reconciliation logic already in
+# roles/postgres/bdr/tasks/bdr4/post-join.yml, just triggered
+# unconditionally here rather than only when config.yml's desired state
+# has changed. It runs once per pair (the alphabetically-first partner
+# executes the removal against its own connection, same as that existing
+# task), is a no-op if this cluster has no CAMO pairs, and is naturally
+# idempotent on a later --update-hosts batch since the pair is already
+# gone by then -- so this doesn't need g_update_hosts scoping, and can run
+# regardless of which nodes a partial batch selects.
+#
+# The docs also say to keep bdr.enable_camo off (or redirect clients away
+# from the pair) before deconfiguring, since attempting to use CAMO while
+# unpaired causes errors -- we can't safely automate a client redirect
+# from here, so we assert on the GUC instead and let the operator handle
+# traffic before re-running.
+- name: Deconfigure legacy CAMO pairs before upgrading their nodes
+  any_errors_fatal: true
+  max_fail_percentage: 0
+  become_user: root
+  become: yes
+  environment: "{{ target_environment }}"
+  hosts: role_bdr
+  tasks:
+  - name: Ensure CAMO is not in active use on a node about to be unpaired
+    assert:
+      that: >-
+        not (cluster_facts.pg_settings["bdr.enable_camo"]|default(false)|bool)
+      fail_msg: >-
+        bdr.enable_camo is still on for {{ inventory_hostname }}, which has
+        a CAMO partner that must be deconfigured before this upgrade can
+        proceed. Redirect clients away from this CAMO pair and turn off
+        bdr.enable_camo first, then re-run the upgrade.
+    when:
+      bdr_node_camo_partner is defined
+
+  - name: Fetch current CAMO partner, if any
+    postgresql_query:
+      conninfo: "{{ dsn|dbname(bdr_database) }}"
+      query: >
+        SELECT bdr.get_configured_camo_partner() as partner
+    register: _camo_query
+    become_user: "{{ postgres_user }}"
+    become: yes
+    when:
+      bdr_node_camo_partner is defined
+
+  - name: Remove legacy CAMO pair
+    postgresql_query:
+      conninfo: "{{ dsn|dbname(bdr_database) }}"
+      queries:
+        - text: >
+            SELECT bdr.remove_camo_pair(node_group := %s, left_node := %s, right_node := %s)
+          args:
+            - "{{ bdr_node_group }}"
+            - "{{ inventory_hostname }}"
+            - "{{ _camo_query.partner }}"
+    become_user: "{{ postgres_user }}"
+    become: yes
+    when:
+      - bdr_node_camo_partner is defined
+      - _camo_query.partner is defined
+      - _camo_query.partner != None
+      - inventory_hostname == [inventory_hostname, _camo_query.partner]|sort|first
+
+# Now that we're convinced the cluster is in a reasonable initial state,
+# we start the update process one by one on the instances.
+- name: Update postgres on instances in cluster {{ cluster_dir }}
+  any_errors_fatal: true
+  max_fail_percentage: 0
+  become_user: root
+  become: yes
+  environment: "{{ target_environment }}"
+  hosts: role_postgres:&g_update_hosts:!role_pem-server
+  serial: 1
+  tasks:
+  - name: Fence the node before upgrade
+    include_role:
+      name: postgres/bdr
+      tasks_from: fence.yml
+    vars:
+      failover_manager: harp
+    when:
+      - "'bdr' in role"
+      - inventory_hostname in first_bdr_primary_candidates
+
+  - name: Stop/update/restart Postgres on {{ inventory_hostname }}
+    when:
+    - can_upgrade_postgres
+    block:
+    - include_role: name=postgres/restart
+      vars:
+        postgres_service_end_state: stopped
+    - include_role: name=postgres/update
+      vars:
+        upgrade_from: '4'
+    - include_role: name=postgres/user
+    - include_role: name=postgres/config
+    # postgres/final (further below, "Run DDL on {{ inventory_hostname
+    # }}") already regenerates the systemd unit file via postgres/service
+    # before its own restart -- but it runs *after* "Wait for bdr nodes
+    # to reach consensus below", which itself needs Postgres already
+    # running, so that regeneration arrives too late to help the
+    # restart right here. Confirmed live (TPA-1671 follow-up): for the
+    # pgextended->edbpge flavour switch, this restart otherwise still
+    # uses the on-disk unit file from the original BDR4 deploy, whose
+    # ExecStart points at the old core's (now correctly removed, per
+    # the fix above) binary path, and fails outright with "Failed to
+    # locate executable ...: No such file or directory" -- previously
+    # masked because that old binary was never actually removed, so a
+    # stale ExecStart path happened to still resolve, just to the wrong
+    # (soon-to-be-bdr.so-less) binary. Regenerating it here, before this
+    # restart, means every later recomputation (postgres/final's own
+    # postgres/service call) is just an idempotent no-op on top of an
+    # already-correct file.
+    - include_role: name=postgres/service
+    - include_role: name=postgres/restart
+      vars:
+        postgres_service_end_state: started
+
+  - name: Wait for bdr nodes to reach consensus before proceeding
+    postgresql_query:
+      conninfo: "{{ dsn|dbname(bdr_database) }}"
+      query: >
+        select s->>'leader_id' != '0' or s->>'leader' != '0' status from bdr.get_raft_status() s;
+    register: bdr_raft
+    until: bdr_raft.status == true
+    retries: 60
+    delay: 1
+    become_user: "{{ postgres_user }}"
+    become: yes
+    when:
+    - "'bdr' in role"
+    - "'replica' not in role"
+
+  - name: Run DDL on {{ inventory_hostname }}
+    when:
+    - can_upgrade_postgres
+    block:
+    - include_role: name=postgres/final
+
+  - name: Create symlink for harp-manager to connect to database
+    file:
+      name: "/var/run/postgresql/.s.PGSQL.{{ postgres_port }}"
+      src: "/var/run/edb-pge/.s.PGSQL.{{ postgres_port }}"
+      state: "link"
+      force: true
+    when: >
+      postgres_flavour == 'edbpge'
+      and 'bdr' in role
+
+  - name: Unfence the node after upgrade
+    include_role:
+      name: postgres/bdr
+      tasks_from: unfence.yml
+    vars:
+      failover_manager: harp
+    when:
+      - "'bdr' in role"
+      - inventory_hostname in first_bdr_primary_candidates
+
+  # Ansible won't stop execution if a host becomes unreachable, despite
+  # the any_errors_fatal setting. We must detect that situation and fail
+  # so that we don't proceed to the next host if something went wrong in
+  # upgrading this one.
+
+  - name: Fail if any host became unreachable
+    assert:
+      msg: "One or more hosts are no longer reachable"
+      that:
+        ansible_play_hosts == ansible_play_hosts_all
+
+- name: Upgrade pgd-cli
+  any_errors_fatal: true
+  max_fail_percentage: 0
+  become_user: root
+  become: yes
+  environment: "{{ target_environment }}"
+  hosts: role_bdr:role_pgdcli:&g_update_hosts
+  tasks:
+  - include_role: name=pgdcli/update
+    when:
+    - upgrade_selector|strict_selects('pgdcli') or upgrade_selector|strict_selects('all')
+    - ('bdr' in role and bdrdb_major_version is version('6', '<')) or 'pgdcli' in role
+    - can_upgrade_pgdcli
+
+# Partial upgrades (update_hosts, TPA-1501) run this playbook several
+# times, each upgrading some of the nodes. Everything from here on moves
+# the *cluster* from HARP to Connection Manager, and the documented
+# procedure ("Moving to Connection Manager", PGD 4 to PGD 6 upgrade)
+# applies only once every node runs PGD 6: until then the cluster is
+# still a mixed BDR 4/PGD 6 one, the nodes still on BDR 4 have no node
+# groups, no node_kind and no Connection Manager, and HARP is the only
+# thing routing for them. Creating groups, enabling routing, removing
+# HARP and running pgd-cli health checks before the last node is
+# upgraded either fails (update.yml reads PGD 5+ catalog state from every
+# node) or takes HARP away from nodes that still depend on it.
+#
+# So we ask each BDR node which version it is running, rather than
+# infer it from update_hosts (nodes may have been upgraded by an earlier
+# run, or not at all), and put the hosts into g_cluster_all_pgd6 only if
+# every one of them reports PGD 6. A node that cannot be queried counts
+# as not upgraded. The plays below that must wait for the whole cluster
+# are restricted to that group, so on earlier batches they match no
+# hosts and are skipped.
+- name: Check whether every node in the cluster is running PGD 6
+  any_errors_fatal: true
+  max_fail_percentage: 0
+  become_user: root
+  become: yes
+  environment: "{{ target_environment }}"
+  hosts: all
+  tasks:
+  - name: Ask each BDR node which version it is running
+    postgresql_query:
+      conninfo: "{{ dsn|dbname(bdr_database) }}"
+      query: select bdr.bdr_version() ~ '^PGD 6' as is_pgd6
+    register: bdr_version_check
+    become_user: "{{ postgres_user }}"
+    become: yes
+    failed_when: false
+    when:
+    - "'bdr' in role"
+
+  - name: Record whether this node runs PGD 6
+    set_fact:
+      bdr_node_is_pgd6: "{{ bdr_version_check.is_pgd6|default(false)|bool }}"
+    when:
+    - "'bdr' in role"
+
+  - name: Work out whether the whole cluster runs PGD 6
+    set_fact:
+      cluster_all_pgd6: >-
+        {{ groups['role_bdr']|default([])
+           |map('extract', hostvars)
+           |selectattr('bdr_node_is_pgd6', 'defined')
+           |selectattr('bdr_node_is_pgd6')
+           |list|length == groups['role_bdr']|default([])|length }}
+
+  - name: Add the hosts to g_cluster_all_pgd6 if every node runs PGD 6
+    group_by:
+      key: g_cluster_all_pgd6
+    when:
+    - cluster_all_pgd6|bool
+
+  - name: Explain what is deferred until every node runs PGD 6
+    debug:
+      msg: >-
+        Not every BDR node is running PGD 6 yet, so this run stops after
+        upgrading the selected nodes. The move to Connection Manager
+        (node groups and routing, SCRAM re-encryption, harp-proxy and
+        harp removal, final health check) is deferred until the last
+        node is upgraded. HARP keeps routing in the meantime. Run
+        the upgrade again for the remaining nodes.
+    run_once: true
+    when:
+    - not cluster_all_pgd6|bool
+
+# This is where Connection Manager actually starts working: node groups
+# for this cluster don't exist yet (BDR4 has none), so postgres/bdr's
+# update.yml creates them here for the first time, and its post-join
+# step enables routing on them. Until this play runs, harp-proxy is
+# still the only thing actually routing traffic, no matter how many
+# nodes have already been updated to BDR6 packages above.
+- name: Update BDR v6-specific configuration
+  any_errors_fatal: true
+  max_fail_percentage: 0
+  become_user: root
+  become: yes
+  environment: "{{ target_environment }}"
+  hosts: role_bdr:&g_cluster_all_pgd6
+  tasks:
+  # Per https://www.enterprisedb.com/docs/pgd/latest/upgrades/upgrading-pgd/pgd4-to-pgd6/#moving-to-connection-manager,
+  # confirm the whole cluster has converged on the new Raft consensus
+  # protocol version before enabling routing -- not just that individual
+  # nodes report success (that's all the per-node "reach consensus"
+  # check in the update loop above confirms). bdr.group_raft_details
+  # already reports every node's protocol_version from a single query,
+  # so this can run once from first_bdr_primary rather than per node.
+  - name: Wait for the whole cluster to converge on the new Raft protocol version
+    postgresql_query:
+      conninfo: "{{ dsn|dbname(bdr_database) }}"
+      query: >
+        select count(distinct protocol_version) = 1 as converged
+        from bdr.group_raft_details;
+    register: bdr_protocol_converged
+    become_user: "{{ postgres_user }}"
+    become: yes
+    vars:
+      election_timeout: >-
+        {{ cluster_facts.pg_settings["bdr.raft_global_election_timeout"]
+           |default(6000) }}
+    until: bdr_protocol_converged.converged|default(false)
+    retries: "{{ (4*(election_timeout|int)/1000)|int }}"
+    delay: 1
+    # Not fatal here so that the next task can report the problem clearly.
+    ignore_errors: yes
+    when:
+    - inventory_hostname == first_bdr_primary
+    - upgrade_selector|strict_selects('pgdcli') or upgrade_selector|strict_selects('all')
+
+  # Do not go on to enable Connection Manager unless the wait above
+  # succeeded. This also catches the case where the query itself failed.
+  - name: Stop if the cluster did not converge on the new Raft protocol version
+    assert:
+      that:
+      - bdr_protocol_converged is succeeded
+      - bdr_protocol_converged.converged|default(false)
+      fail_msg: >-
+        The nodes did not agree on the Raft protocol version within the
+        timeout, so Connection Manager has not been enabled. Check
+        bdr.group_raft_details and the postgres logs on every node, then run
+        the upgrade again.
+        {{ bdr_protocol_converged.msg|default('') }}
+    when:
+    - inventory_hostname == first_bdr_primary
+    - upgrade_selector|strict_selects('pgdcli') or upgrade_selector|strict_selects('all')
+
+  # Mandatory per
+  # https://www.enterprisedb.com/docs/pgd/latest/upgrades/upgrading-pgd/pgd4-to-pgd6/#moving-to-connection-manager --
+  # re-encrypting each login role's password (even to the same hash)
+  # forces BDR to replicate the ALTER ROLE to every node before
+  # Connection Manager is enabled, so all nodes agree on credentials for
+  # CM's SCRAM-passthrough. Mirrors the same fix already applied to
+  # switch2cm.yml (TPA-1647).
+  - name: Re-encrypt passwords and confirm replication before enabling Connection Manager
+    postgresql_query:
+      conninfo: "{{ dsn|dbname(bdr_database) }}"
+      queries:
+        - text: |
+            DO $$
+            DECLARE
+              rec RECORD;
+              command TEXT;
+              password TEXT;
+            BEGIN
+              FOR rec IN SELECT rolname,rolpassword FROM pg_authid WHERE rolcanlogin = true AND (rolpassword like 'SCRAM-SHA%%' OR rolpassword like 'md5%%')
+              LOOP
+                password := rec.rolpassword;
+                command := 'ALTER ROLE ' || quote_ident(rec.rolname) || ' WITH ENCRYPTED PASSWORD ' || quote_literal(password);
+                EXECUTE command;
+              END LOOP;
+            END;
+            $$;
+            SELECT bdr.wait_slot_confirm_lsn(NULL, NULL);
+    become_user: "{{ postgres_user }}"
+    become: true
+    when:
+    - inventory_hostname == first_bdr_primary
+    - upgrade_selector|strict_selects('pgdcli') or upgrade_selector|strict_selects('all')
+
+  - include_role:
+      name: postgres/bdr
+      tasks_from: update.yml
+
+  - name: Log pgd-cli diagnostic output after BDR group configuration
+    include_role:
+      name: test
+      tasks_from: pgd-cli/info.yml
+    when:
+    - inventory_hostname == first_bdr_primary
+    - upgrade_selector|strict_selects('pgdcli') or upgrade_selector|strict_selects('all')
+
+  # NOTE: adapted from the pgd-proxy-era write-leader wait in
+  # upgrade_major_4to5.yml, but using the v2 (pgd-cli/PGD6) command and
+  # JSON shape used elsewhere for PGD-X (see "Determine write leader" in
+  # upgrade_minor.yml), since the v1 `show-groups`/enable_proxy_routing
+  # shape doesn't apply to Connection Manager groups. Query every group
+  # that actually has enable_routing: true, rather than assuming a single
+  # one -- in global routing mode that's the top-level group, in local
+  # routing mode it's every location subgroup, and a non-routing group
+  # never elects a write leader at all. Unlike the v1 `show-groups` call
+  # this replaces, `pgd group <name> show` is per-group, so we loop
+  # rather than querying all groups at once; `until` still applies its own
+  # retry budget to each loop item independently. Some groups (e.g. a
+  # subscriber-only group) may have no 'options' key, or no
+  # 'enable_routing' key within it, at all -- selectattr('options.
+  # enable_routing', ...) would raise AnsibleUndefinedVariable on those
+  # rather than evaluating falsy, so filter through try_subkey (same
+  # pattern used in roles/postgres/bdr/tasks/bdr6/post-join.yml) to treat
+  # a missing key as "not routing-enabled" instead of crashing.
+  - name: Wait for write leader election to complete
+    command: >
+      {{ postgres_bin_dir }}/pgd group {{ item }} show --summary -o json
+    register: pgd_group
+    become_user: "{{ postgres_user }}"
+    become: yes
+    loop: >-
+      {{ bdr_node_groups
+         | map(attribute='name')
+         | zip(bdr_node_groups
+               | map('try_subkey', 'options.enable_routing', False)
+               | map('bool'))
+         | selectattr('1')
+         | map(attribute='0') | list }}
+    vars:
+      leader_query: "[?info=='Write Leader']|[0].value"
+      election_timeout: >-
+        {{ cluster_facts.pg_settings["bdr.raft_global_election_timeout"]
+           |default(6000) }}
+    until:
+      pgd_group is not successful
+      or (pgd_group.stdout|from_json|json_query(leader_query)) != ''
+    retries: "{{ (4*(election_timeout|int)/1000)|int }}"
+    delay: 1
+    when:
+    - inventory_hostname == first_bdr_primary
+    - upgrade_selector|strict_selects('pgdcli') or upgrade_selector|strict_selects('all')
+
+  # Confirmed live (CI run 37293082726): Connection Manager's read-only
+  # candidate pool only gets recomputed when the write leader actually
+  # moves to a *different* node -- if Connection Manager loses and
+  # regains consensus but the write leader ends up back on the same
+  # node it started on (a real, observed outcome of the group swap
+  # above, not a corner case), the read-only pool is left on its stale,
+  # pre-swap value indefinitely: confirmed via its own log, no further
+  # internal retry or refresh of that specific pool ever happens on its
+  # own. A real Postgres restart forces Connection Manager to
+  # reinitialise from scratch rather than depend on that self-healing
+  # path -- the same lesson switch2cm.yml's own documented procedure
+  # (https://www.enterprisedb.com/docs/pgd/latest/upgrades/manual_overview/#pgd-5---moving-from-pgd-proxy-to-connection-manager)
+  # already encodes for the PGD5-proxy-to-CM migration: a final restart
+  # right before verifying Connection Manager's port, not a wait.
+  - name: Restart Postgres to let Connection Manager reinitialise cleanly
+    include_role:
+      name: postgres/restart
+    vars:
+      postgres_service_end_state: restarted
+    when:
+    - inventory_hostname == first_bdr_primary
+    - upgrade_selector|strict_selects('pgdcli') or upgrade_selector|strict_selects('all')
+
+  # The restart above only targets first_bdr_primary, but it can
+  # transiently disrupt other nodes' replication/consensus connections
+  # too -- confirmed via a local Docker reproduction of a platinum-layout
+  # (3-location, 14-node) CI failure: the unguarded facts refresh below
+  # queried a different node (never itself restarted) at the exact
+  # moment it was mid-recovery, and crashed with "FATAL: the database
+  # system is in recovery mode" because nothing waited for every node to
+  # be available first. postgres/restart's own availability check
+  # already treats that exact message as recoverable and retries (see
+  # roles/postgres/service/templates/postgres-monitor.j2's
+  # `recoverable()`), so reusing it here -- with no
+  # postgres_service_end_state override, making it a safe no-op "ensure
+  # started" on every already-healthy node -- waits out the race instead
+  # of crashing into it.
+  - name: Wait for Postgres to be available on every node before refreshing facts
+    include_role:
+      name: postgres/restart
+
+  - name: Refresh cluster facts before checking Connection Manager status
+    include_role:
+      name: postgres/facts
+
+  # Moved from a precondition (as in upgrade_major_5to6.yml) to a
+  # postcondition here: for a direct 4→6 run, Connection Manager only
+  # becomes active once the routing-enabled node groups above exist, so
+  # there is nothing meaningful to assert before this point. Guarded to
+  # first_bdr_primary only (like the write-leader wait above) because this
+  # playbook supports multi-batch runs via --update-hosts, and
+  # cluster_facts here reflects each host's own actual state -- without
+  # this guard, any host not yet upgraded to BDR6 in the current batch
+  # would fail this assert even though nothing is wrong.
+  - name: Ensure that Connection Manager is now active
+    assert:
+      that:
+        ('bdr.enable_builtin_connection_manager' in cluster_facts["pg_settings"])
+        and cluster_facts["pg_settings"]["bdr.enable_builtin_connection_manager"]|bool
+      fail_msg: >-
+        Connection Manager did not become active after upgrading this cluster
+    when:
+    - inventory_hostname == first_bdr_primary
+    - upgrade_selector|strict_selects('pgdcli') or upgrade_selector|strict_selects('all')
+
+  # The assert above only confirms the GUC is set; confirm Connection
+  # Manager is actually accepting connections before we retire harp-proxy,
+  # the same real connect-and-query check upgrade_minor.yml already uses.
+  # NOTE: this role checks first_bdr_primary's own group (its subgroup
+  # under local routing, or the top-level group under global routing),
+  # falling back to the top-level group if that group sets no ports of
+  # its own. So, like the write-leader wait before this fix, it only
+  # validates one group's ports, not every local-routing location
+  # subgroup -- a known follow-on limitation of the shared role, not
+  # addressed here.
+  - name: Verify Connection Manager is actually accepting connections
+    include_role:
+      name: test
+      tasks_from: bdr6/ports.yml
+    when:
+    - inventory_hostname == first_bdr_primary
+    - upgrade_selector|strict_selects('pgdcli') or upgrade_selector|strict_selects('all')
+
+# harp-proxy has been serving traffic throughout the process above; now
+# that Connection Manager is confirmed active, we can retire it. Unlike
+# upgrade_major_4to5.yml, there's no new proxy service to start here.
+- name: Retire harp-proxy now that Connection Manager is active
+  any_errors_fatal: true
+  max_fail_percentage: 0
+  become_user: root
+  become: yes
+  environment: "{{ target_environment }}"
+  hosts: role_harp-proxy:&g_cluster_all_pgd6
+  tasks:
+  - name: Stop harp-proxy
+    service:
+      name: harp-proxy
+      state: stopped
+    when: >
+      'harp-proxy' in role
+
+- name: Stop monitoring proxy downtime
+  any_errors_fatal: true
+  max_fail_percentage: 0
+  become_user: root
+  become: yes
+  environment: "{{ target_environment }}"
+  hosts: role_bdr
+  tasks:
+  - include_role:
+      name: test
+      tasks_from: proxy-monitor/report.yml
+    when:
+      inventory_hostname == first_bdr_primary
+      and enable_proxy_monitoring
+
+# The node-by-node upgrade process is now complete, and Connection
+# Manager has replaced harp-proxy. The cluster should be back to normal
+# now, and we can take the time to get rid of harp completely.
+#
+# We do this cleanup only if the harp config file exists, and we remove
+# it afterwards (so that we don't repeat these steps during subsequent
+# minor-version upgrades.)
+#
+# (Note: we don't remove etcd, because we can't be completely sure that
+# nobody else was using it.)
+
+- name: Clean up old services in the cluster
+  any_errors_fatal: true
+  max_fail_percentage: 0
+  become_user: root
+  become: yes
+  environment: "{{ target_environment }}"
+  hosts: all:&g_cluster_all_pgd6
+  tasks:
+
+  - name: Check for harp config.yml to determine if cleanup is needed
+    stat:
+      path: "{{ harp_directory }}/config.yml"
+    register: harp_config
+
+  # When we stop harp-manager, it will normally try to stop Postgres,
+  # which we obviously don't want. The simplest of many ways to avoid
+  # this is to set the cluster as unmanaged and wait for the change to
+  # propagate through the DCS before stopping harp-manager.
+  #
+  # Normally harp-manager should still be running at this point, but we
+  # double-check before doing anything, because we want to do the right
+  # cleanup even after a failed upgrade is restarted.
+
+  - name: Get rid of harp-manager
+    when:
+      - "'bdr' in role"
+      - harp_config.stat.exists
+    block:
+    - name: Check if harp-manager is running
+      command: systemctl is-active --quiet harp-manager
+      register: harp_manager_check
+      failed_when: false
+
+    - name: Set the cluster to unmanaged before stopping harp-manager
+      when:
+        harp_manager_check.rc == 0
+      block:
+
+      # In principle, we could run 'harpctl unmanage cluster' on any one
+      # node, and just wait for the change to propagate everywhere else,
+      # but we're taking no chances here.
+
+      - name: Run 'harpctl unmanage cluster'
+        command:
+          harpctl -f /etc/harp/config.yml unmanage cluster
+        become_user: "{{ postgres_user }}"
+        become: yes
+
+      - name: Wait for cluster to become unmanaged
+        command:
+          harpctl -f /etc/harp/config.yml get cluster -o json
+        register: harpctl_get_cluster
+        become_user: "{{ postgres_user }}"
+        become: yes
+        retries: 60
+        vars:
+          cluster_info: "{{ (harpctl_get_cluster.stdout or '{}')|from_json }}"
+        until:
+          harpctl_get_cluster is not successful
+          or ('is_managed' in cluster_info and not cluster_info.is_managed)
+
+    - name: Ensure that harp-manager is not running
+      service:
+        name: harp-manager
+        state: stopped
+
+    - name: Remove symlink for harp-manager to connect to database
+      file:
+        name: "/var/run/postgresql/.s.PGSQL.{{ postgres_port }}"
+        state: "absent"
+      when: >
+        postgres_flavour == 'edbpge'
+        and 'bdr' in role
+
+    - name: Remove additional harp service definitions
+      file:
+        path: "{{ item }}"
+        state: absent
+      with_items:
+        - /etc/systemd/system/harp-manager.service.d/override.conf
+        - /etc/systemd/system/harp-manager.service.d
+        - /etc/systemd/system/harp-postgres.target
+
+    - name: Disable the harp-manager service
+      service:
+        name: harp-manager
+        enabled: false
+        daemon_reload: true
+
+    - name: Remove the harp-manager package
+      package:
+        name: harp-manager
+        state: absent
+
+  # There are no special considerations to removing harp-proxy, which we
+  # have already stopped above. We just need to remove the package and
+  # disable/remove the service.
+
+  - name: Get rid of harp-proxy
+    when: >
+      'harp-proxy' in role
+      and harp_config.stat.exists
+    block:
+    - name: Remove additional harp-proxy service definitions
+      file:
+        path: "{{ item }}"
+        state: absent
+      with_items:
+        - /etc/systemd/system/harp-proxy.service.d/override.conf
+        - /etc/systemd/system/harp-proxy.service.d
+
+    - name: Disable the harp-proxy service
+      service:
+        name: harp-proxy
+        enabled: false
+        daemon_reload: true
+
+    - name: Remove the harp-proxy package
+      package:
+        name: harp-proxy
+        state: absent
+
+  - name: Remove harp configuration files after cleanup
+    file:
+      path: "{{ harp_directory }}"
+      state: absent
+    when:
+      harp_config.stat.exists
+
+- name: Run BDR/PGD-specific health checks after upgrade
+  any_errors_fatal: true
+  max_fail_percentage: 0
+  become_user: root
+  become: yes
+  environment: "{{ target_environment }}"
+  hosts: all:&g_cluster_all_pgd6
+  tasks:
+  - name: Check pgd-cli diagnostic output for cluster health
+    include_role:
+      name: test
+      tasks_from: pgd-cli/info.yml
+    vars:
+      fail_on_unhealthy: true
+    when:
+      - first_bdr_primary is defined
+      - inventory_hostname == first_bdr_primary

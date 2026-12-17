@@ -1,11 +1,10 @@
 ---
-description: How to configure and deploy EDB Postgres Distributed (PGD) with TPA.
+description: How to configure and deploy EDB Postgres® AI Distributed (PGD) with TPA.
 ---
 
-# EDB Postgres Distributed configuration
+# EDB Postgres® AI Distributed configuration
 
-TPA can install and configure EDB Postgres Distributed (PGD), formerly
-known as BDR (Bi-directional replication) versions 3.7, 4.x, 5.x. and
+TPA can install and configure PGD versions 3.7, 4.x, 5.x. and
 6.x.
 
 Access to PGD packages is through EDB's package repositories only.
@@ -13,7 +12,7 @@ You must have a valid EDB subscription token to download the packages.
 
 This documentation touches on several aspects of PGD configuration, but
 we refer you to the [PGD
-documentation](https://enterprisedb.com/docs/pgd/latest/) for an
+documentation](/pgd/latest/) for an
 authoritative description of the details.
 
 ## Introduction
@@ -34,6 +33,10 @@ EPAS).
 Set `bdr_version` to determine which major version of PGD to install
 (i.e., 3, 4, 5, 6). Set `bdr_package_version` to determine which exact
 package to install (e.g., '5.0*' to install the latest 5.0.x).
+
+On SLES, the value must include the package epoch, which is currently 4 for
+PGD packages (e.g., '4:*6.1.1*'). See
+[tpaexec-configure](tpaexec-configure.md#package-version-pins-on-sles).
 
 ## Overview of cluster setup
 
@@ -167,7 +170,7 @@ is mentioned in `bdr_node_groups`), it will join that group instead of
 ### bdr_commit_scopes
 
 This is an optional list of
-[commit scopes](https://www.enterprisedb.com/docs/pgd/latest/reference/commit-scopes/)
+[commit scopes](/pgd/latest/commit-scopes/)
 that must exist in the PGD database (available for PGD 4.1 and above).
 
 ```yaml
@@ -185,6 +188,14 @@ cluster_vars:
 Each entry must specify the `name` of the commit scope, the name of the
 `origin` group, and the commit scope `rule`. The groups must correspond
 to entries in `bdr_node_groups`.
+
+Group expressions in a `rule` (`ALL`, `ANY n`, `MAJORITY`) only count
+`data` nodes towards the group. Witness, subscriber-only, and logical
+standby (`readonly`) nodes belonging to the group are ignored, so a
+node of any of those kinds may coexist with a CAMO pair or other commit
+scope group without affecting how the rule is evaluated. See
+[commit scope rules](/pgd/latest/reference/commit-scopes/commit-scope-rules/)
+for details.
 
 If you set `bdr_commit_scopes` explicitly, TPA will create, alter, or
 drop commit scopes as needed to ensure that the database matches the

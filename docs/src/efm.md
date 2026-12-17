@@ -7,7 +7,9 @@ description: How to install and configure EFM with TPA.
 TPA will install and configure EFM when `failover_manager` is set to
 `efm`.
 
-The version of EFM to be used can be configured by changing the `efm_version`:
+If you do not set `efm_version`, TPA uses EFM 5.5 (`tpaexec configure`
+writes this value into `config.yml` for new clusters). The version of EFM to
+be used can be configured by changing the `efm_version`:
 
 ```yaml
 cluster_vars:
@@ -35,7 +37,7 @@ in however they want. TPA will override the default settings for
 `auto.allow.hosts` and `stable.nodes.file` to simplify adding agents
 to the cluster.
 
-See the [EFM documentation](https://www.enterprisedb.com/docs/efm/latest/)
+See the [EFM documentation](/efm/latest/)
 for more details on EFM configuration.
 
 ## efm_user_password_encryption
@@ -58,7 +60,7 @@ efm_user_password_encryption: 'scram-sha-256' # or can be set to `md5`
 You can use `efm_conf_settings` to set specific parameters.
 These must be written as entries in an Ansible dictionary, in `key: value` form
 
-See the [documentation on the `efm.properties` file](https://www.enterprisedb.com/docs/efm/latest/04_configuring_efm/01_cluster_properties/)
+See the [documentation on the `efm.properties` file](/efm/latest/04_configuring_efm/01_cluster_properties/)
 for details on which settings can be configured.
 
 ```yaml
@@ -83,7 +85,7 @@ cluster_vars:
 ```
 
 This way, EFM will create the `efm` user with the minimum privileges required for EFM to operate (see [the EFM 
-documentation](https://www.enterprisedb.com/docs/efm/latest/installing/prerequisites/#ensure-that-the-database-user-has-sufficient-privileges)).
+documentation](/efm/latest/installing/prerequisites/#ensure-that-the-database-user-has-sufficient-privileges)).
 You can change EFM's user privileges by switching this variable from `true` to `false` and viceversa
 via `tpaexec deploy`.
 
@@ -97,8 +99,8 @@ cluster_vars:
   efm_autostart_db: true
 ```
 
-TPA will modify the systemd service files for Postgres, Postgres monitor and EFM in a way that EFM will start before Postgres, as well as modifying the value of [auto.resume.startup.period](https://www.enterprisedb.com/docs/efm/latest/04_configuring_efm/01_cluster_properties/#auto_resume_startup_period) to 1 (must be different than 0), which aligns to EFM's prerequisites(see [the EFM 
-documentation](https://www.enterprisedb.com/docs/efm/latest/installing/prerequisites/#using-autostart-for-the-database-servers)).
+TPA will modify the systemd service files for Postgres, Postgres monitor and EFM in a way that EFM will start before Postgres, as well as modifying the value of [auto.resume.startup.period](/efm/latest/04_configuring_efm/01_cluster_properties/#auto_resume_startup_period) to 1 (must be different than 0), which aligns to EFM's prerequisites (see [the EFM 
+documentation](/efm/latest/installing/prerequisites/#using-autostart-for-the-database-servers)).
 
 ### EFM witness
 
@@ -128,7 +130,11 @@ rules are applied when generating the EFM configuration:
   promotion. This can be used to prevent specific standbys, such as DR or
   reporting nodes, from being promoted to primary.
 - **Cascading standbys** (nodes that are not directly replicating from the
-  primary) are also not promotable.
+  primary) are also not promotable. A standby is cascading only if its
+  `upstream` in `config.yml` is another standby. TPA never changes this on
+  its own, for example after a switchover or failover. To make a standby
+  cascading, or to stop it being cascading, change its `upstream` in
+  `config.yml`.
 - All other nodes are considered promotable by default.
 
 To explicitly prevent a standby from being promoted, add

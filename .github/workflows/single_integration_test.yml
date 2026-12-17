@@ -42,7 +42,6 @@ on:
         options:
         - tpa/ubuntu:22.04
         - tpa/ubuntu:24.04
-        - tpa/debian:10
         - tpa/debian:11
         - tpa/debian:12
         - tpa/debian:13
@@ -60,7 +59,7 @@ on:
         - edbpge
         - epas
       tpa_postgres_version:
-        description: "Postgres version"
+        description: "Postgres version (19 is not supported by BDR-Always-ON, PGD-Always-ON or PGD-X)"
         required: true
         default: "16"
         type: choice
@@ -71,6 +70,7 @@ on:
         - 16
         - 17
         - 18
+        - 19
       tpa_failover_manager:
         description: "Failover-manager (for M1 only)"
         type: choice

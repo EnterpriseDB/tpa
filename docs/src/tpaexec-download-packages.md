@@ -49,7 +49,8 @@ tpaexec download-packages cluster-dir --docker-image tpa/redhat:8
 
 The downloader will place files downloaded in the directory `local-repo`
 by default. It is possible to download to alternative directory by using
-the option `--download-dir path`.
+the option `--download-dir path`. A relative path is taken relative to
+the cluster directory.
 
 ## Using the result
 

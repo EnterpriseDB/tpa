@@ -32,7 +32,7 @@ so it is something we have chosen not to support.
 TPA does not yet provide an automated mechanism for performing major
 version upgrades of Postgres. Therefore if you need to perform an
 in-place upgrade on an existing cluster this must be performed using
-other tools such as pg_upgrade or [pgd node upgrade](https://www.enterprisedb.com/docs/pgd/latest/upgrades/bdr_pg_upgrade/#pgd-node-upgrade-command-line).
+other tools such as pg_upgrade or [pgd node upgrade](/pgd/latest/reference/cli/command_ref/node/upgrade/).
 
 ## What can happen if changes are not reconciled?
 A general issue with unreconciled changes is that if you deploy a new
@@ -102,8 +102,9 @@ In general, the reconciliation process involves modifying `config.yml`
 such that it describes the current state of the cluster and then running
 `tpaexec deploy`.
 
-### Example: parting a PGD node
-Deploy a minimal PGD cluster using the bare architecture and a configure
+### Example: parting a node
+
+Deploy a minimal [EDB Postgres® AI Distributed](https://www.enterprisedb.com/docs/pgd/latest/) (PGD) cluster using the bare architecture and a configure
 command such as:
 
 ```shell
@@ -246,7 +247,7 @@ reconcile the change.
 
 ### After a manual major-version Postgres upgrade
 
-When you have used `pg_upgrade`, [`pgd node upgrade`](https://www.enterprisedb.com/docs/pgd/latest/upgrades/bdr_pg_upgrade/#pgd-node-upgrade-command-line),
+When you have used `pg_upgrade`, [`pgd node upgrade`](/pgd/latest/reference/cli/command_ref/node/upgrade/),
 or another out-of-band procedure to upgrade Postgres on the cluster,
 TPA does not automatically update `config.yml` to reflect the new
 version. Subsequent `tpaexec deploy` runs will continue to behave as
@@ -266,7 +267,7 @@ To reconcile `config.yml` with the cluster's new state:
    ```
 
    For PGD clusters, also update `bdr_version` and
-   `bdr_package_version` if BDR was upgraded as part of the same
+   `bdr_package_version` if PGD was upgraded as part of the same
    procedure.
 
 2. Re-run `tpaexec provision` so the new versions are written into

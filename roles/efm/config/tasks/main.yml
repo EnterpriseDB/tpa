@@ -120,15 +120,6 @@
     get_mime: false
   register: efm_cluster_nodes
 
-# on deploys after a switchover, set the current upstream_primary
-# so the .properties file is configured correctly on each efm node.
-- name: Set current upstream_primary based on cluster facts
-  include_tasks:
-    file: upstream_primary.yml
-  when: >
-    ('primary' in role or 'replica' in role)
-    and efm_cluster_prop.stat.exists
-
 # check if the raw folder exists (2nd deploy for new clusters using /raw already)
 - name: Check if {{ efm_conf_dir }}/raw folder exists
   stat:
@@ -136,17 +127,6 @@
     get_checksum: false
     get_mime: false
   register: efm_raw
-
-# creates the raw subfolder for new clusters (no .properties exists)
-- name: Ensure raw folder exists for new clusters
-  file:
-    path: "{{ efm_conf_dir }}/raw"
-    state: directory
-    owner: efm
-    group: efm
-    mode: "0755"
-  when: >
-    not efm_cluster_prop.stat.exists
 
 # For new clusters, the raw subfolder is created to contain versions of the .nodes and .properties files which
 # can be edited without causing EFM to restart. Configuration changes to these files are propogated to their top-level
@@ -156,7 +136,20 @@
 # state of using the 'raw' subfolder for the reasons explained above.
 - set_fact:
     efm_use_raw: "{{ (not (efm_cluster_prop.stat.exists and efm_cluster_nodes.stat.exists) or efm_raw.stat.exists) }}"
-    
+
+# Create the raw subfolder whenever it is used. A node can have a .properties
+# file but no .nodes file and no raw folder (for example after a manual delete
+# or from a partial image). Creating the folder only when .properties was
+# absent left the templates below without a destination directory.
+- name: Ensure raw folder exists when it is used
+  file:
+    path: "{{ efm_conf_dir }}/raw"
+    state: directory
+    owner: efm
+    group: efm
+    mode: "0755"
+  when: efm_use_raw
+
 # set the correct path for next steps
 - set_fact:
     raw: "{{ efm_use_raw|ternary('/raw', '')}}"

@@ -22,7 +22,7 @@
 # (and the type that camo.conf.j2 expects for numeric comparisons).
 - name: Derive bdr_version_num from installed BDR/PGD package version
   action: set_fact
-  args: >
+  args: >-
     {{
       ('{"bdr_version_num": %d}' % (
         (parts[0]|int) * 10000

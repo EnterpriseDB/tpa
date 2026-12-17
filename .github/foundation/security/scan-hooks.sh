@@ -2,17 +2,38 @@
 
 set -eu
 
+# The shared scan runner is Ubuntu 22.04 with Python 3.10, but requirements.txt
+# and tox need Python 3.12. Install 3.12 from deadsnakes and work in a venv, so
+# plain `pip` never resolves to the system Python, and put the venv on PATH so
+# the steps that follow (the Black Duck Detect scan) use the same Python.
+use_python312() {
+    if ! command -v python3.12 >/dev/null 2>&1; then
+        sudo add-apt-repository ppa:deadsnakes/ppa -y
+        sudo apt-get update
+        sudo apt-get install -y python3.12 python3.12-venv python3.12-dev
+    fi
+    PY_VENV="${RUNNER_TEMP:-/tmp}/py312"
+    python3.12 -m venv "$PY_VENV"
+    # shellcheck disable=SC1091
+    . "$PY_VENV/bin/activate"
+    echo "$PY_VENV/bin" >> "$GITHUB_PATH"
+    echo "Python version: $(python --version)"
+    echo "Pip version: $(pip --version)"
+    # Upgrade setuptools so it doesn't get flagged as an old, vulnerable
+    # component (pip alone won't do this: it manages its own version, not
+    # setuptools')
+    pip install --upgrade pip setuptools
+}
+
 if [ "${FS_SCANNER}" = "blackduck" ]; then
     case "${FS_SCANNER_STAGE}" in
     "pre")
         echo "Setup for BlackDuck pre stage"
-        # Upgrade setuptools so BlackDuck's PIP detector doesn't flag the
-        # old version Ubuntu ships (pip alone won't do this: it manages
-        # its own version, not setuptools')
-        pip install --upgrade pip setuptools
+        use_python312
         # install ansible requirements for community use case only
         pip install -r requirements.txt
-        echo DETECT_PIP_REQUIREMENTS_PATH="./source/requirements.txt" >> $GITHUB_ENV
+        echo DETECT_PIP_REQUIREMENTS_PATH="./source/requirements.txt" >> "$GITHUB_ENV"
+        echo DETECT_PYTHON_PATH="$PY_VENV/bin/python" >> "$GITHUB_ENV"
         ;;
     "post")
         echo "Nothing to do for BlackDuck post stage"
@@ -26,40 +47,13 @@ fi
 if [[ "${FS_SCANNER}" = "sonarqube" ]]; then
     case "${FS_SCANNER_STAGE}" in
         "pre")
+            echo "--- Setting up Python 3.12 ---"
+            use_python312
 
-        # Stop script on any error
-        set -e
+            pip install tox
 
-        echo "--- Installing Python 3.12 ---"
-        # 1. Add the deadsnakes PPA for newer Python versions on Ubuntu
-        sudo add-apt-repository ppa:deadsnakes/ppa -y
-        sudo apt-get update
-
-        # 2. Install Python 3.12 and required dev tools
-        sudo apt-get install -y python3.12 python3.12-venv python3.12-dev
-
-        # 3. Set Python 3.12 as the default 'python3' and 'python'
-        # Priority 1 for existing versions, Priority 2 for 3.12 ensures it wins
-        sudo update-alternatives --install /usr/bin/python3 python3 /usr/bin/python3.12 2
-
-        # 4. Install pip for Python 3.12
-        curl -sS https://bootstrap.pypa.io/get-pip.py | python3.12
-
-        # 5. Verify versions
-        echo "Python version: $(python --version)"
-        echo "Pip version: $(pip --version)"
-
-        # 6. Upgrade setuptools so it doesn't get flagged as an old,
-        # vulnerable component (pip alone won't do this: it manages its
-        # own version, not setuptools')
-        pip install --upgrade pip setuptools
-
-        # 7. Install Tox
-        pip install tox
-
-        # 8. Run the specific Tox environment
-        echo "--- Running Tox py312-test ---"
-        tox -e py312-test
+            echo "--- Running Tox py312-test ---"
+            tox -e py312-test
             ;;
         "post")
             echo "Nothing to do for SQ post stage"

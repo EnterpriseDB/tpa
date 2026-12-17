@@ -44,6 +44,18 @@
       executable: /bin/bash
       chdir: "{{ cluster_dir }}"
 
+  # The command journal is a local record of what was run here, not part
+  # of the cluster definition, and this repository is pushed to the tower
+  # remote. TPA only ever adds a fixed list of files, but keep the journal
+  # out of any later "git add -A" too. (Repositories created by configure
+  # get the same entry from the architecture's setup_git_repository.)
+  - name: Ignore the tpaexec command journal
+    lineinfile:
+      path: "{{ cluster_dir }}/.gitignore"
+      line: tpaexec.log
+      create: true
+      mode: "0644"
+
   - name: Ensure tower remote repository is defined
     when: ansible_tower.git_repository is defined
     block:
@@ -75,6 +87,7 @@
 - set_fact:
     git_inventory_files:
       - 'config.yml'
+      - '.gitignore'
       - 'ansible.cfg'
       - 'deploy.yml'
       - 'ssh_config'

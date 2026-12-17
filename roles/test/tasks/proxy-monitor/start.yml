@@ -40,8 +40,15 @@
   poll: 0
 
 - name: Check if proxy-monitor failed to start
-  async_status:
-    jid: "{{ proxy_monitor_cmd.ansible_job_id }}"
-  register: proxy_monitor_job_status
   become_user: "{{ postgres_user }}"
   become: yes
+  block:
+  - async_status:
+      jid: "{{ proxy_monitor_cmd.ansible_job_id }}"
+    register: proxy_monitor_job_status
+  rescue:
+  - name: Show proxy-monitor log
+    command: cat /var/log/tpa-proxy-monitor/log
+    ignore_errors: yes
+  - fail:
+      msg: proxy-monitor failed to start (see its log above)

@@ -115,10 +115,11 @@ exact value directly, e.g., `effective_cache_size: "8GB"`.
 
 By default, TPA calculates `max_replication_slots` and
 `max_wal_senders` from the number of Postgres instances in the
-cluster (accounting for `bdr.writers_per_subscription` on BDR/PGD
+cluster (accounting for `bdr.writers_per_subscription` on [EDB Postgres® AI Distributed](https://www.enterprisedb.com/docs/pgd/latest/) (PGD)
 clusters, since Parallel Apply requires an extra replication origin
-per writer). You can override either by setting the variable
-directly:
+per writer; with PGD 6, one more per subscription for the fast-track
+writer, as reported by `bdr.get_min_required_settings()`). You can
+override either by setting the variable directly:
 
 ```yaml
 cluster_vars:
@@ -153,6 +154,19 @@ Postgres restart even though the values actually in effect (from
 variables directly (as shown above) with the value you want in
 effect, rather than only under `postgres_conf_settings`.
 
+## escape_string_warning
+
+PostgreSQL 19 removed the `escape_string_warning` setting, and a
+server whose configuration mentions an unknown parameter refuses to
+start. For PostgreSQL 18 and earlier, TPA writes `escape_string_warning`
+(default `on`; set the variable of the same name to change it). For
+PostgreSQL 19 and later, TPA does not write the setting at all, and
+ignores any `escape_string_warning` variable you have set.
+
+Settings you list under `postgres_conf_settings` are written as given,
+so do not include `escape_string_warning` there for PostgreSQL 19 or
+later.
+
 ## max_active_replication_origins
 
 PostgreSQL 18 introduced the `max_active_replication_origins` GUC to
@@ -160,9 +174,12 @@ control the number of simultaneously active replication origins. Before
 PostgreSQL 18, this was implicitly limited by `max_replication_slots`.
 
 For PGD clusters on PostgreSQL 18 and above, TPA sets
-`max_active_replication_origins` to `3 * number_of_nodes + 3`. This stays
-comfortably above the "3 per peer node" minimum
-[recommended by the EDB PGD documentation](https://www.enterprisedb.com/docs/pgd/latest/postgres-configuration/#postgres-settings),
+`max_active_replication_origins` to the larger of `3 * number_of_nodes + 3`
+and `2 * number_of_nodes * (writers + 1) + 3`, where `writers` is
+`bdr.writers_per_subscription`. This stays above the "3 per peer node"
+minimum
+[recommended by the EDB PGD documentation](https://www.enterprisedb.com/docs/pgd/latest/postgres-configuration/#postgres-settings)
+and above the minimum reported by `bdr.get_min_required_settings()`,
 leaving a safety margin for transient origins created during node join or
 sync operations.
 
@@ -225,6 +242,9 @@ You can change these defaults using the following cluster variables.
 - `logging_collector` sets the Postgres GUC of the same name. Defaults
   to `off` if `log_destination` is `syslog`, otherwise `on`.
 
+- `log_timezone` sets the Postgres GUC of the same name, the time zone
+  used for timestamps in the server log. Defaults to `UTC`.
+
 If you select a `log_destination` other than `syslog` TPA will set up
 the Postgres logging collector to write the logs. In all cases, TPA will
 take care of creating the directories and configuring log rotation.
@@ -265,6 +285,30 @@ final extension—for example as part of a hook—this is stored in the
 Ansible fact `postgres_log_file_with_extension`. This cannot be set
 directly.
 !!!
+
+## Time zones
+
+By default, TPA does not set the Postgres `timezone` GUC, so the
+server uses the value that `initdb` wrote into `postgresql.conf` from
+the host's own time zone (usually `UTC` on a server). Set the
+`timezone` cluster variable to choose the session default time zone
+for displaying and interpreting `timestamp with time zone` values
+instead:
+
+```yaml
+cluster_vars:
+  timezone: 'America/Denver'
+  log_timezone: 'America/Denver'
+```
+
+`log_timezone` is independent and defaults to `UTC` regardless of
+`timezone`; see [Postgres logging](#postgres-logging). Both accept any
+name Postgres recognises (a full zone name such as `Europe/Paris`, an
+abbreviation such as `EST5EDT`, or `UTC`), and a change to either
+takes effect with a reload, so a redeploy does not restart Postgres.
+Postgres rejects an unknown name at reload and keeps the previous
+value, but it refuses to start with one, so check the spelling before
+the next restart. Clients can still override `timezone` per session.
 
 ## SSL configuration
 

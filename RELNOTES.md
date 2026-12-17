@@ -2,6 +2,608 @@
 
 © Copyright EnterpriseDB UK Limited 2015-2026 - All rights reserved.
 
+## v23.46.0 (2026-12-17)
+
+### Notable changes
+
+- Support upgrading a subset of nodes with update_hosts when moving BDR 4 to PGD 6
+
+  The direct BDR 4 to PGD 6 upgrade of a PGD-X cluster (`tpaexec upgrade`
+  after `tpaexec reconfigure`) can now be run in several batches with
+  `-e update_hosts=<nodes>`. Previously, the first batch failed as soon as
+  the cluster-wide PGD 6 configuration step ran on a node that was still on
+  BDR 4, and the HARP cleanup step could remove HARP from nodes that still
+  depended on it.
+
+  The move from HARP to Connection Manager now waits until every BDR node
+  reports PGD 6 (checked with `bdr.bdr_version()` on each node, never
+  inferred from `update_hosts`). Until then, each batch only upgrades the
+  selected nodes, HARP keeps routing, and the run prints which steps are
+  deferred. The batch that upgrades the last node creates the node groups,
+  enables routing, retires harp-proxy, removes HARP and runs the final
+  health check. A node that cannot be reached counts as not upgraded.
+
+  The check that a cluster starts from BDR 4.4 or later now ignores nodes
+  that already run PGD 6, so the second and later batches no longer fail
+  with a version comparison error.
+
+  When `enable_proxy_monitoring` is set, the proxy monitor no longer runs
+  its `create table if not exists` statement if the table already exists.
+  That statement is DDL, which PGD rejects on a PGD 6 node while a BDR 4
+  node is still in the group, so in a later batch the monitor spent up to
+  a minute retrying and logging errors.
+
+  The upgrade now stops with a clear error if the nodes do not agree on
+  the Raft protocol version within the timeout, or if the query that
+  checks it fails. Previously the failure was ignored and the upgrade went
+  on to enable Connection Manager.
+
+  References: TPA-1501, TPA-1720.
+
+- Add PEM monitoring profile options for agents and monitored servers
+
+  TPA can now pass a PEM monitoring profile to `pemworker` when it registers
+  a PEM agent or a Postgres server for monitoring.
+
+  Set `monitoring_agent_profile_name` or `monitoring_agent_profile_id` on an
+  instance to pass `--profile-name` or `--profile-id` when its PEM agent is
+  registered. Set `monitoring_profile_name` or `monitoring_profile_id` to
+  pass the same options when the Postgres server is registered.
+
+  Each option is passed only when its variable is set, so existing clusters
+  register as before. The profile applies when the agent or server is first
+  registered, not to ones that are already registered.
+
+  References: TPA-1707.
+
+- Add direct upgrade path from PGD 4 to PGD 6
+
+  Clusters running BDR/PGD version 4 with HARP can now be upgraded
+  straight to PGD 6, migrating the proxy layer from HARP to the
+  built-in Connection Manager in a single `tpaexec upgrade` run,
+  without stopping at PGD 5 as an intermediate step.
+
+  References: TPA-1568.
+
+- Add ec2_vpc_routes to set the routes of the AWS route table that TPA creates
+
+  On AWS, `tpaexec provision` makes the route table that TPA creates for the
+  cluster match its own routes, and removes any other route. A route added
+  by hand, for example to a VPC peering connection, was therefore removed
+  by the next provision, and the instances lost connectivity through it.
+
+  You can now declare extra routes in `ec2_vpc_routes`, either for every
+  region or per region. TPA adds them to the default route to the internet
+  gateway and keeps them on every provision. You can also set
+  `ec2_vpc_routes_replace_defaults: yes` to use only your own routes. With no
+  new settings, the route table is unchanged.
+
+  These settings apply when `ec2_instance_reachability` is `public`. Setting
+  them with `private` now stops `tpaexec provision` with an error, because
+  no route table is created in that case.
+
+  References: TPA-1706, CP67594.
+
+- Add reconfigure support for upgrading PGD 4 clusters straight to PGD 6
+
+  `tpaexec reconfigure --architecture PGD-X` now accepts a
+  BDR-Always-ON cluster running BDR 4.4 or later as a starting point,
+  in addition to the already-supported PGD-Always-ON cluster.
+  Previously, moving a BDR-Always-ON cluster to PGD-X required three
+  separate `tpaexec reconfigure` commands (`--architecture
+  PGD-Always-ON`, then `--enable-connection-manager`, then
+  `--architecture PGD-X`). This one command now produces the same
+  config.yml changes in a single step: the bdr_node_groups hierarchy
+  with Connection Manager routing, the Connection Manager GUC, and
+  the conversion of any legacy CAMO pairings to commit-scope CAMO.
+
+  `--pgd-proxy-routing` is required when starting from a
+  BDR-Always-ON cluster, the same as for the existing
+  `--architecture PGD-Always-ON` path.
+
+  Also, `--bdr-package-version` on `tpaexec reconfigure` now removes
+  any existing `bdr_package_version` pin from config.yml when the
+  option is not given, instead of leaving it in place. A pin left
+  over from a previous major-version line otherwise made the next
+  `tpaexec upgrade` a silent no-op, since the already-installed
+  package appeared to already satisfy the stale pin.
+
+  References: TPA-1597.
+
+- Support standalone pgd-proxy topologies in switch2cm
+
+  The `tpaexec switch2cm` command now accepts a `--standalone-proxy` flag
+  for PGD 5.9+ clusters where `pgd-proxy` runs on nodes separate from the
+  `bdr` nodes, rather than co-hosted on the same instances. In this mode,
+  the command does not require `tpaexec reconfigure` or any change to
+  `config.yml`, works only on nodes with the `bdr` role, restarts each
+  node only once, and assumes the default Connection Manager ports
+  (`<postgres_port>+1000`, `+1001`, `+1002`). Nodes still running
+  `pgd-proxy` separately are left untouched.
+
+  This flag does not by itself lead to PGD 6: a cluster with `pgd-proxy`
+  on separate nodes does not fit the PGD-X architecture out of the box,
+  since PGD 6's Connection Manager runs on the bdr nodes themselves.
+  Customers should not use `--standalone-proxy` without first agreeing
+  a migration plan with EDB.
+
+  `switch2cm` now also re-encrypts login role passwords and confirms
+  replication before enabling Connection Manager, in both modes, as
+  required by the official Connection Manager migration procedure.
+
+  References: TPA-1647.
+
+- Default to EFM 5.5 instead of 5.1 (or 4.9)
+
+  TPA now installs EFM 5.5 by default. Previously `tpaexec configure`
+  defaulted to EFM 5.1 and the role default was 4.9 (5.0 on Ubuntu 24.04),
+  none of which are packaged for every supported platform; in particular
+  EFM 5.1 is not available for RHEL 10 and Debian 13, so a default
+  M1 + EFM deployment failed there with "No package edb-efm51 available".
+
+  EFM 5.5 is available for all fully supported platforms on x86. Existing
+  clusters keep the `efm_version` already set in their `config.yml`. To
+  keep another version for a new cluster, use `--efm-version`.
+
+  References: TPA-1649.
+
+- Allow tpaexec upgrade on clusters that use a shared Barman or PEM server
+
+  `tpaexec upgrade` previously refused to run at all on a cluster whose
+  config.yml declares a Barman server with `barman_shared: true` or a PEM
+  server with `pem_shared: true`. Such an instance is deployed and
+  managed by another cluster, and the upgrade now treats it as read-only
+  instead of refusing the whole cluster:
+
+  - Postgres and every other component on the cluster's own instances
+    are upgraded as before.
+  - The `barman`, `pg-backup-api` and `pem-server` components are never
+    upgraded on a shared instance. Naming one of them explicitly in
+    `--components` aborts before anything is changed, with a message
+    saying to run that upgrade from the cluster that deployed the
+    shared server; `--components=all` skips them with a warning.
+  - On a shared Barman server only this cluster's scheduled backups are
+    paused during the upgrade, and the Barman health checks cover only
+    the servers that back up this cluster, so other clusters using the
+    same Barman server are not affected.
+  - PEM is upgraded agents first, then server, as EDB's PEM upgrade
+    instructions require: upgrade the `pem-agent` component in each
+    cluster that uses the shared PEM server, then upgrade the PEM
+    server from the cluster that deployed it.
+
+  References: TPA-1689.
+
+### Minor changes
+
+- Barman's Python client package is not available for Debian 11 via apt
+
+  Since Barman 3.20, EDB's own repository ships Barman's Python client
+  library under the new package name `edb-python312-barman` instead of
+  `python3-barman` (see TPA-1654). That package is published for
+  Ubuntu 22.04 (jammy) and resolves correctly via dnf on the RedHat
+  family, but is not currently published for Debian 11 (bullseye) --
+  any install that needs Barman >= 3.20 on Debian 11 via EDB's apt
+  repository will fail with "Unable to locate package
+  edb-python312-barman". This is a known, current limitation of
+  Debian 11 support, not a TPA defect; a decision on whether EDB will
+  publish the package for bullseye is tracked under this ticket.
+
+  References: TPA-1669.
+
+- Add pgaudit and postgis extension support for Postgres 19
+
+  The postgis extension now defaults to postgis 3.7 on Postgres 19
+  and later, which is the version PGDG publishes for Postgres 19
+  (there is no postgis 3.6 package for it). The pgaudit package name
+  lookup also includes Postgres 19. You can still set
+  `default_postgis_version` to another supported version.
+
+  References: TPA-1710.
+
+- Document the package epoch needed for version pins on SLES
+
+  On SLES, zypper filters packages by version only if the value includes
+  the package epoch. The PGD (`edb-pgd6-expanded-*`) packages on SLES
+  currently have epoch `4`, so `bdr_package_version` must be written as
+  `'4:*6.1.1*'` and not `'*6.1.1*'`. The configure documentation now
+  explains this and how to find the epoch of a package.
+
+  References: TPA-1673.
+
+- Add support for Postgres 19 in tpaexec configure
+
+  `tpaexec configure` now accepts 19 as a Postgres version for all
+  flavours, through `--postgres-version 19` or the flavour options such
+  as `--postgresql 19`, `--epas 19`, `--edbpge 19` and `--pgextended 19`.
+
+  Postgres 19 is available for architectures that do not use BDR/PGD,
+  such as M1. The BDR and PGD architectures do not support Postgres
+  19, and configure stops with an error if it is requested for them.
+
+  References: TPA-1709.
+
+- Confirm Raft consensus convergence when upgrading PGD 5 to PGD 6
+
+  Once every node in the cluster runs PGD 6, the PGD 5-to-6 major upgrade
+  playbook now waits for the top-level group's Raft consensus protocol
+  version (`bdr.group_raft_details`) to converge on a PGD 6 version, matching
+  the last step of EDB's documented "Moving to Connection Manager" upgrade
+  procedure. The upgrade fails if the cluster does not converge. When only
+  some nodes have been upgraded, for example after a partial upgrade with
+  `update_hosts`, the check is skipped with a message, because the protocol
+  version does not change until the last node is upgraded.
+
+  References: TPA-1662.
+
+- Allow reconfigure to remove a BDR package pin without a version
+
+  `tpaexec reconfigure --bdr-package-version` can now be given without a
+  value. This removes the `bdr_package_version` pin from config.yml so the
+  next `tpaexec upgrade` installs the latest version, without changing the
+  architecture. On a PGD-Always-ON cluster that uses pgd-proxy, it also adds
+  the `read_listen_port` option that PGD 5.5 and later require, so a cluster
+  pinned to an older version (for example 5.3) no longer fails the
+  `read_listen_port` check when it is upgraded to the latest version.
+
+  References: TPA-1675.
+
+- Add command journal to record tpaexec invocation history
+
+  Every tpaexec command now automatically appends an entry to
+  `tpaexec.log` in the cluster directory, recording the command name,
+  timestamp, exit code, duration, and a config.yml hash for change
+  detection.  Values that look like secrets in `-e` and `-a` options
+  are masked in the recorded arguments.  A new `tpaexec journal`
+  command displays a filtered, human-readable summary of the command
+  history for a cluster.  The cluster's git repository lists
+  `tpaexec.log` in its `.gitignore`, so the journal is not committed
+  or pushed to a Tower remote.
+  See [Command journal](tpaexec-journal.md) for details.
+
+  References: TPA-1493.
+
+- Set the Postgres `timezone` and `log_timezone` with cluster variables
+
+  The `timezone` cluster variable sets the server's default time zone
+  for displaying and interpreting `timestamp with time zone` values,
+  and `log_timezone` sets the time zone of timestamps in the server
+  log (previously fixed at `UTC`). Both are written to TPA's
+  `conf.d/0000-tpa.conf` and take effect with a reload, so they no
+  longer need `postgres_conf_settings`, which restarts Postgres on
+  every change.
+
+  References: TPA-1703.
+
+### Bugfixes
+
+- Fix start-postgres and stop-postgres on EFM clusters
+
+  `tpaexec start-postgres` and `tpaexec stop-postgres` tried to start or
+  stop the `repmgr` service on every non-BDR primary and replica,
+  whatever the cluster's `failover_manager`, so on an EFM cluster both
+  commands failed with "Could not find the requested service repmgr".
+  They now manage repmgr only when `failover_manager` is `repmgr`, and
+  on EFM clusters stop the EFM agent before stopping Postgres and start
+  it again after Postgres is up, so EFM does not treat the stopped
+  primary as a failure.
+
+  References: TPA-1697.
+
+- Fix pg-backup-api using the wrong TLS certificate on a Postgres node
+
+  On an instance that runs both Postgres and Barman with pg-backup-api
+  enabled, pg-backup-api's apache proxy could pick up the cluster's
+  generic legacy certificate instead of its own, causing client
+  certificate validation to fail. pg-backup-api now always uses its own
+  certificate.
+
+  References: TPA-1645.
+
+- Fix download-packages leaving the --download-dir directory empty
+
+  `tpaexec download-packages --download-dir <path>` reported success but
+  left `<path>` empty, because the packages were downloaded inside the
+  temporary container and discarded with it. Packages and repository
+  metadata are now written to the given directory. A relative path is
+  now taken relative to the cluster directory; previously, Docker
+  treated it as the name of a volume.
+
+  References: TPA-1733.
+
+- Fix CAMO reconfigure miscounting a read-only node as a data node
+
+  When reconfiguring a BDR4 cluster to PGD-Always-ON, converting a CAMO
+  pair to a commit scope incorrectly counted a bdr+readonly (logical
+  standby) node sharing the CAMO pair's subgroup as a third data node.
+  This caused reconfigure to fail with "Cannot enable CAMO for subgroup
+  ... Group must contain exactly 2 data nodes + 1 optional witness only"
+  even though the CAMO pair itself was valid. Read-only nodes are now
+  excluded from the data node count. Read-only nodes also now get the
+  correct `standby` node_kind on the PGD side at deploy/create-node
+  time, instead of silently being recorded as `data` there too.
+
+  References: TPA-1663.
+
+- Fix pemagent_registration_opts values to be present in PEM agent.cfg
+
+  When configuring a PEM agent, TPA runs `pemworker --register-agent`,
+  which writes an initial `agent.cfg`, and then templates over that
+  file with the settings TPA wants. 
+  Any `-o key=value` defined via `pemagent_registration_opts` were written
+  to `agent.cfg` by `pemworker`, but never merged into the final configuration
+  template.
+
+  This fix ensures that any `-o key=value` options are merged into the final
+  `agent.cfg` template, so that the agent will use those values when it starts, 
+  and can be overridden by the user via `pemagent_registration_opts` in the TPA config.
+
+  In addition, this fix adds support for three new PEM agent configuration options, previously
+  not supported by TPA, which are now available to be set via `pemagent_registration_opts` 
+  (batch_script_user, batch_script_dir, enable_heartbeat_connection).
+
+  References: TPA-1376, CP57852, CP59309.
+
+- Fix PEM agent password update failing when the PEM server holds duplicate server entries
+
+  `tpaexec deploy` no longer fails with "more than one row returned by a
+  subquery used as an expression" at the task "Update the agent-server
+  binding password for the monitoring server" when the PEM server has more
+  than one `pem.server` entry with the same host and port for a node. TPA
+  now finds the server through the agent-server binding of the agent it
+  registered (the `agent_id` in the agent's `agent.cfg`), and updates only
+  that binding. Other server entries, and bindings that belong to other
+  agents, are left unchanged.
+
+  References: TPA-1692.
+
+- Keep the PEM web server's TLS private key readable only by root
+
+  Every deploy after the first left the PEM web server's TLS private key
+  (server-pem.key, or the file named by pem_server_ssl_key) world-readable,
+  because TPA recursively set owner pem and mode 0755 on everything under
+  /usr/edb/pem. A user-provided key was also copied with mode 0644.
+
+  TPA no longer changes ownership or permissions under /usr/edb/pem, which
+  stays as the PEM packages install it. The key is now owned by root with
+  mode 0600, and the next deploy fixes keys exposed by earlier deploys.
+
+  References: TPA-1702.
+
+- Fix `tpaexec upgrade --components=efm` failing or switching over needlessly
+
+  Upgrading EFM on an M1 cluster (for example from 4.9 to 5.5) could fail in
+  three ways, and now completes without these problems:
+
+  - The EFM health check that runs before the upgrade looked for the status
+    field of the new EFM version in the output of the old one, so it retried
+    until it timed out.
+  - An EFM-only upgrade started a switchover between the Postgres nodes even
+    though Postgres was not being upgraded. The switchover now runs only when
+    Postgres is part of the upgrade.
+  - The EFM health check that runs after the upgrade read stale status data
+    from before the upgrade and failed on a healthy cluster.
+
+  References: TPA-1726.
+
+- Stop logging a Postgres ERROR during cluster discovery on non-PGD clusters
+
+  Cluster discovery ran `SHOW bdr.enable_builtin_connection_manager` on
+  every instance so that the PGD upgrade playbooks could inspect the
+  setting. On clusters without BDR the parameter does not exist, and
+  although TPA ignored the resulting error, Postgres still logged an
+  ERROR and STATEMENT pair in its log several times per deploy. The
+  setting is now read with `current_setting(..., true)`, which returns
+  NULL for an unknown parameter without logging anything.
+
+  References: TPA-1694.
+
+- Retry repository package downloads that fail on network errors
+
+  On RedHat-family systems, TPA installs the EPEL, PGDG, and EDB
+  repository packages from a URL. A short network failure, such as
+  `dl.fedoraproject.org` being briefly unreachable, made the deploy
+  fail at this step. TPA now retries the download up to five times,
+  ten seconds apart, before it fails.
+
+  References: TPA-1679.
+
+- Raise the default Postgres worker, slot and WAL sender limits to the PGD 6 minimums
+
+  For PGD 6 clusters, TPA now calculates the default values of
+  `max_worker_processes`, `max_replication_slots`, `max_wal_senders` and
+  (on PostgreSQL 18 and later) `max_active_replication_origins` from the
+  minimums that PGD 6 itself computes
+  (`bdr.get_min_required_settings()`). The previous defaults fell below
+  those minimums as the cluster grew: `max_worker_processes` from three
+  nodes, and `max_replication_slots` and `max_wal_senders` from five nodes
+  with the default of two writers per subscription. As a result
+  `pgd cluster verify --settings`, and therefore `tpaexec test`, reported
+  critical settings on clusters that were deployed or upgraded with PGD
+  6.5.1.
+
+  **WARNING: running `tpaexec deploy` can restart Postgres.** These
+  settings only take effect after a restart. On an existing PGD 6
+  cluster, `tpaexec deploy` with this version writes the new values and
+  restarts Postgres on every node where they went up, which means a
+  short interruption on each of those nodes.
+
+  - Who is affected: every PGD 6 cluster that relies on the default
+    values, whatever its size. `max_replication_slots` and
+    `max_wal_senders` go up at every size, and `max_worker_processes`
+    from two nodes. The defaults never go down.
+  - Who is not affected: clusters on BDR 4 or PGD 5, and settings you
+    define yourself in `config.yml`, which are never changed.
+  - What to do: plan the deploy for a maintenance window, or set the four
+    values yourself in `cluster_vars` to what the cluster runs today if
+    you want to postpone the restart.
+
+  Physical replicas now raise `max_wal_senders` and
+  `max_replication_slots` to at least the values of their upstream, as a
+  hot standby requires.
+
+  References: TPA-1719.
+
+- Fix pg-backup-api being unreachable when co-located with a PEM server
+
+  On a barman instance that also runs a PEM server, pg-backup-api's apache
+  proxy and PEM's own web server both defaulted to port 443, so PEM's
+  certificate was served for pg-backup-api requests and client certificate
+  validation failed. pg-backup-api now defaults to a different port
+  automatically in this case, and the port is configurable via
+  pg_backup_api_ssl_port.
+
+  References: TPA-1644.
+
+- Fix PGD-X minor upgrade on clusters that use global routing
+
+  `tpaexec upgrade` no longer aborts with "Invalid empty host name
+  provided" when it runs a minor upgrade on a PGD-X cluster configured
+  with `--pgd-routing global`. The upgrade now looks for the write leader
+  in the first node group that has routing enabled, instead of assuming
+  it is the second group in the list. It also stops with a clear message
+  if no write leader can be found.
+
+  References: TPA-1621.
+
+- Preserve `bdr_node_groups` entries from `--overrides-from` on PGD-X
+
+  When `tpaexec configure` was given a Connection Manager option such as
+  `--read-write-port` for a PGD-X, the generated
+  `bdr_node_groups` list replaced any `bdr_node_groups` entries supplied
+  through `--overrides-from`, so extra node groups were silently dropped.
+  The architecture's top-level group options are now merged into the
+  existing list, and the override's other groups are kept. For PGD-X, an
+  override subgroup with the same name as a location subgroup is now merged
+  with it instead of creating a duplicate entry.
+
+  References: TPA-1590, CP63306.
+
+- Fix deploy failing when search_path has no usable schema
+
+  When `search_path` was set to only `"$user"` in
+  `postgres_conf_settings`, the deploy failed at the step that creates
+  the default extensions with `no schema has been selected to create
+  in`, because no schema is named after the superuser in the
+  `postgres` and `template1` databases. This happened whenever an
+  extension had to be created: on a first deploy, on a new node, or
+  during an upgrade. TPA now checks each database for a schema on the
+  `search_path` and, where there is none, creates the extensions in
+  `public`. Clusters whose `search_path` already has a usable schema
+  see no change.
+
+  References: TPA-1701, CP67145.
+
+- Fix EFM deployment failing when only the properties file exists on a node
+
+  `tpaexec deploy` could fail on an EFM node that had an EFM
+  `<cluster>.properties` file but no `<cluster>.nodes` file and no `raw`
+  directory, for example after configuration files were removed by hand or
+  restored from a partial image. TPA created the `raw` directory only when
+  the `.properties` file was missing, but then tried to write the new
+  configuration files into it, so the deployment stopped with a
+  "destination directory does not exist" error. TPA now creates the `raw`
+  directory whenever it writes the configuration files there, and the
+  deployment completes and starts EFM.
+
+  References: TPA-1623.
+
+- Stop writing escape_string_warning for Postgres 19 and later
+
+  PostgreSQL 19 removed the `escape_string_warning` setting, and a
+  server whose configuration contains it does not start. TPA no longer
+  writes `escape_string_warning` to the Postgres configuration (or to
+  the Patroni parameters) when the Postgres version is 19 or later. A
+  value set through the `escape_string_warning` variable is ignored on
+  those versions. Earlier versions are unchanged.
+
+  References: TPA-1716.
+
+- Fix PEM server self-signed certificate to use configured filenames
+
+  The PEM server's self-signed TLS certificate generation, and the Debian
+  GnuTLS webserver configuration, ignored the pem_server_ssl_certificate
+  and pem_server_ssl_key settings and always used the default
+  server-pem.crt/server-pem.key filenames. Both now honor the configured
+  filenames.
+
+  References: TPA-1661.
+
+- Fix reconfigure overwriting an instance's bdr_node_options
+
+  When reconfiguring a BDR4 cluster to PGD-Always-ON, setting route_priority
+  on a bdr_node_options entry replaced the instance's entire bdr_node_options
+  dict, silently dropping any other key that had been set there by hand
+  (e.g. a custom weight). The new route_priority value is now merged into
+  any existing bdr_node_options dict instead.
+
+  References: TPA-1664.
+
+- Fix EFM standbys not following the primary after a second switchover
+
+  On an M1 cluster that uses EFM and has more than one standby attached
+  directly to the primary, `tpaexec switchover` and `tpaexec upgrade` could
+  leave some standbys unable to follow a later switchover. After the first
+  switchover, TPA wrote `auto.reconfigure=false` and `promotable=false` to
+  the EFM properties of every standby whose configured upstream was the
+  original primary, as if it were a cascading replica. At the next
+  switchover those standbys kept following the node that had just become a
+  standby again. That node was marked non-promotable, so EFM dropped its
+  replication slots and did not recreate them, and the standbys stopped
+  replicating. EFM also had no standby it could fail over to. TPA now treats
+  only standbys that replicate from another standby, as declared by
+  `upstream` in config.yml, as cascading replicas. The other standbys keep
+  `auto.reconfigure=true` and `promotable=true` after any number of
+  switchovers, and a `tpaexec deploy` after a switchover no longer changes
+  these settings. Because the settings no longer depend on which node is
+  the primary, `tpaexec switchover` no longer rewrites the EFM
+  configuration after the switchover.
+
+  References: TPA-1677.
+
+- Retry node option changes that fail while Raft consensus is restoring
+
+  During PGD upgrades, `bdr.alter_node_option()` calls, such as unfencing
+  a node after the PGD 5-to-6 major upgrade, could fail with "could not
+  establish consensus leader" when Raft consensus was briefly lost after a
+  restart. TPA now retries these calls for up to a minute, and only for that
+  error, instead of failing the upgrade. The `tpaexec test` DDL check now
+  also retries when consensus is not yet restored.
+
+  References: TPA-1676.
+
+- Fix PEM agent_user loss and user-provided PEM web certificate handling
+
+  When a PEM agent is registered with `--pem-agent-user` in
+  `pemagent_registration_opts`, the `agent_user` setting written by
+  pemworker was dropped when TPA rewrote agent.cfg, so the agent fell
+  back to its per-agent database user. The setting is now preserved and
+  can be set through the registration options.
+
+  A user-provided PEM web server certificate and key
+  (`pem_server_ssl_certificate`, `pem_server_ssl_key`) were copied only
+  once, so a renewed certificate was never deployed, and the private key
+  was installed world-readable. Both files are now copied on every deploy,
+  the key is installed with mode 0600, and the web server is restarted
+  when they change.
+
+  References: TPA-1681.
+
+### Breaking changes
+
+- Move Debian 11 (bullseye) from fully supported to legacy
+
+  Debian 11/bullseye is now listed as a legacy distribution, like Debian 10.
+  EDB no longer publishes new packages for it (for example, the newest EFM
+  available for bullseye is 5.2). TPA can still recognise and deploy to
+  Debian 11, but this is no longer a supported use and is not suitable for
+  production. The BDR-Always-ON (BDR4) architecture keeps being tested on
+  Debian 11, because no newer Debian supports BDR4.
+
+  On AWS, an unqualified `Debian` on x86 now selects Debian 12 instead of
+  Debian 11. Use `--os-version 11` to select Debian 11 explicitly.
+
+  References: TPA-1721.
+
 ## 23.45.0 (2026-09-21)
 
 ### Notable changes

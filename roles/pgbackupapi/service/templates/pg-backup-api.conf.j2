@@ -1,4 +1,8 @@
-<VirtualHost *:443>
+{% if pg_backup_api_ssl_port|int != 443 %}
+Listen {{ pg_backup_api_ssl_port }}
+{% endif %}
+
+<VirtualHost *:{{ pg_backup_api_ssl_port }}>
     ServerName {{ inventory_hostname }}
     SSLEngine on
 

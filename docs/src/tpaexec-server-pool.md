@@ -1,11 +1,11 @@
 ---
-description: Manage the HAProxy server pool for a BDR/HAProxy cluster.
+description: Manage the HAProxy server pool for a BDR-Always-ON cluster.
 ---
 
-# BDR/HAProxy server pool management
+# HAProxy server pool management
 
 The `tpaexec pool-disable-server` and `pool-enable-server` commands
-allow a PGD instance in a [BDR-Always-ON
+allow an [EDB Postgres® AI Distributed](https://www.enterprisedb.com/docs/pgd/latest/) (PGD) instance in a [BDR-Always-ON
 cluster](architecture-BDR-Always-ON.md) to be temporarily removed from
 the HAProxy active server pool for maintenance, and then added back
 afterwards.

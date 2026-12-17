@@ -37,6 +37,18 @@ sudo ntpdate pool.ntp.org
 
 ### Logging
 
+TPA maintains a [command journal](tpaexec-journal.md)
+at `<clusterdir>/tpaexec.log` that records every
+tpaexec invocation with timestamps, exit codes, and
+duration. See [Command journal](tpaexec-journal.md)
+for details.
+
+The journal is not rotated, on purpose: it is small (about
+270 bytes per command) and its value is the complete
+history. If you need to archive it, rename or truncate the
+file; the next tpaexec command starts a new one. See
+[Log rotation](tpaexec-journal.md#log-rotation).
+
 By default, all tpaexec logging will be saved in logfile `<clusterdir>/ansible.log`
 
 To change the logfile location, set environment variable `ANSIBLE_LOG_PATH` to the desired location - e.g.

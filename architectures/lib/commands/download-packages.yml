@@ -76,7 +76,7 @@
     # configuration from the existing inventory.
 
     - action: add_host
-      args: >
+      args: >-
         {{
           downloader_instance
           |combine(_extra_args)
@@ -99,7 +99,12 @@
 - name: Download packages within container
   hosts: role_downloader
   vars:
-    download_dir:
+    # This must not be named download_dir: the first play uses that name for
+    # the host-side directory, and when --download-dir passes it as an extra
+    # variable, it overrides any play variable of the same name. The
+    # container would then download packages to the host-side path inside
+    # its own filesystem, instead of into the bind-mounted /local-repo.
+    container_download_dir:
       "/local-repo/{{ ansible_distribution }}/{{ ansible_distribution_major_version }}"
   tasks:
     - set_fact:
@@ -130,13 +135,14 @@
 
     - block:
 
-        # The host's cluster_dir/local-repo is bind-mounted as /local-repo
-        # in the container, and we download packages into a subdirectory
-        # based on the distribution used by the current --docker-image.
+        # The host-side download_dir (cluster_dir/local-repo by default) is
+        # bind-mounted as /local-repo in the container, and we download
+        # packages into a subdirectory based on the distribution used by
+        # the current --docker-image.
 
         - name: Ensure download directory exists
           file:
-            path: "{{ download_dir }}"
+            path: "{{ container_download_dir }}"
             state: directory
             mode: "0755"
 
@@ -147,7 +153,7 @@
             package_list: "{{
                 all_packages|difference(excluded_packages|default([]))
               }}"
-            package_download_dir: "{{ download_dir }}"
+            package_download_dir: "{{ container_download_dir }}"
             excluded_packages: "{{
                 exclude_packages_str|default('')|split(',')
               }}"

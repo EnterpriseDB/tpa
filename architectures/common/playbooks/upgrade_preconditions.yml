@@ -2,6 +2,27 @@
 
 # © Copyright EnterpriseDB UK Limited 2015-2026 - All rights reserved.
 
+# A PEM server declared with `pem_shared: true`, or a Barman server
+# declared with `barman_shared: true`, is deployed and managed by a
+# different cluster. This cluster only references it, so `tpaexec
+# upgrade` must never install packages or rewrite configuration on it.
+#
+# dynamic_groups.yml already leaves such instances out of g_update_hosts,
+# which is what every package check and upgrade play is scoped to. The
+# plays below make the consequences explicit before anything is changed:
+#
+# * An explicit request to upgrade a component that lives on a shared
+#   instance (pem-server, barman, pg-backup-api) is refused, with a
+#   message saying where to run that upgrade instead. With
+#   `--components=all`, those components are skipped with a warning and
+#   the rest of the upgrade proceeds.
+#
+# * The pem-agent component is upgraded as usual. EDB's documented PEM
+#   upgrade order is agents first (on every monitored node), then the
+#   server package, so a cluster upgrading its agents ahead of a shared
+#   PEM server is the expected sequence, and nothing is read from or
+#   compared against the shared server.
+
 - name: Run precondition checks for before upgrade
   any_errors_fatal: true
   max_fail_percentage: 0
@@ -9,13 +30,80 @@
   become: yes
   environment: "{{ target_environment }}"
   hosts: all
-  tasks: 
-  - name: Ensure upgrade is not invoked for a shared PEM server
-    fail: 
-      fail_msg: "Upgrading with TPA is not supported for shared PEM servers"
-    when: (pem_shared|default(false)) is true
+  tasks:
+  - name: Record which shared components were selected for upgrade
+    set_fact:
+      _shared_pem_servers: "{{ groups['role_pem-server']|default([])|intersect(shared_instances|default([]))|list }}"
+      _shared_barman_servers: "{{ groups['role_barman']|default([])|intersect(shared_instances|default([]))|list }}"
+      _upgrade_all: "{{ upgrade_selector|strict_selects('all') }}"
 
-  - name: Ensure upgrade is not invoked for a shared Barman server
-    fail: 
-      fail_msg: "Upgrading with TPA is not supported for shared Barman servers"
-    when: (barman_shared|default(false)) is true
+  - name: Ensure a shared PEM server is not explicitly selected for upgrade
+    run_once: true
+    fail:
+      msg: >-
+        The PEM server {{ _shared_pem_servers|join(', ') }} is declared with
+        `pem_shared: true`, so it is deployed and managed by another cluster
+        and cannot be upgraded from this one. Run `tpaexec upgrade
+        --components=pem-server` from the cluster that deployed the PEM
+        server. To upgrade the other components of this cluster, remove
+        pem-server from --components (or use `--components=all`, which
+        skips shared components).
+    when:
+    - _shared_pem_servers is not empty
+    - not _upgrade_all
+    - upgrade_selector|strict_selects('pem-server')
+
+  - name: Ensure a shared Barman server is not explicitly selected for upgrade
+    run_once: true
+    fail:
+      msg: >-
+        The Barman server {{ _shared_barman_servers|join(', ') }} is declared
+        with `barman_shared: true`, so it is deployed and managed by another
+        cluster and cannot be upgraded from this one. Run `tpaexec upgrade
+        --components={{ _selected|join(',') }}` from the cluster that deployed
+        the Barman server. To upgrade the other components of this cluster,
+        remove {{ _selected|join(' and ') }} from --components (or use
+        `--components=all`, which skips shared components).
+    vars:
+      _selected: "{{ ['barman', 'pg-backup-api']|select('in', upgrade_selector.include)|list }}"
+    when:
+    - _shared_barman_servers is not empty
+    - not _upgrade_all
+    - upgrade_selector|strict_selects('barman') or upgrade_selector|strict_selects('pg-backup-api')
+
+  - name: Warn that components on shared instances will be skipped
+    debug:
+      msg: >-
+        --components=all was requested, but {{ shared_instances|join(', ') }}
+        {{ (shared_instances|length == 1)|ternary('is', 'are') }} managed by
+        another cluster (pem_shared/barman_shared). The PEM server, Barman and
+        pg-backup-api packages on
+        {{ (shared_instances|length == 1)|ternary('it', 'them') }} will not be
+        upgraded by this run; upgrade them from the cluster that deployed them.
+    run_once: true
+    when:
+    - shared_instances|default([]) is not empty
+    - _upgrade_all
+
+  - name: Warn that shared instances named in update_hosts will not be upgraded
+    debug:
+      msg: >-
+        {{ _shared_in_update_hosts|join(', ') }}
+        {{ _single|ternary('is', 'are') }}
+        named in update_hosts but
+        {{ _single|ternary('is', 'are') }}
+        managed by another cluster (pem_shared/barman_shared), so
+        {{ _single|ternary('it', 'they') }}
+        will not be upgraded by this run. The upgrade continues on the other
+        hosts in update_hosts; upgrade the shared
+        {{ _single|ternary('instance', 'instances') }}
+        from the cluster that deployed
+        {{ _single|ternary('it', 'them') }}.
+    vars:
+      _shared_in_update_hosts: >-
+        {{ update_hosts|split(',')|map('trim')|intersect(shared_instances|default([]))|list }}
+      _single: "{{ _shared_in_update_hosts|length == 1 }}"
+    run_once: true
+    when:
+    - update_hosts is defined
+    - _shared_in_update_hosts is not empty

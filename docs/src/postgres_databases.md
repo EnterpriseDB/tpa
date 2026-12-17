@@ -56,4 +56,4 @@ installed already, for example by including them in
 
 TPA will not drop existing databases that are not mentioned in
 `postgres_databases`, and it may create additional databases if required
-(e.g., for BDR).
+(e.g., for [EDB Postgres® AI Distributed](https://www.enterprisedb.com/docs/pgd/latest/)).

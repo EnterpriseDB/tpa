@@ -34,7 +34,7 @@ Using this configuration, TPA can:
    and SSH keys, install packages, define systemd services, set up log
    rotation, and so on).
 
-3. Install and configure Postgres and associated components (e.g., PGD,
+3. Install and configure Postgres and associated components (e.g., [EDB Postgres® AI Distributed](https://www.enterprisedb.com/docs/pgd/latest/) (PGD),
    Barman, pgbouncer, repmgr, and various Postgres extensions).
 
 4. Run automated tests on the cluster after deployment.
@@ -90,7 +90,7 @@ At this stage, you must select an architecture and a platform for the
 cluster. An **architecture** is a recommended layout of servers and
 software to set up Postgres for a specific purpose. Examples include
 "M1" (Postgres with a primary and streaming replicas) and
-"PGD-Always-ON" (EDB Postgres Distributed 5 in an Always On
+"PGD-Always-ON" (PGD 5 in an Always On
 configuration). A **platform** is a means to host the servers to deploy
 any architecture, e.g., AWS, Docker, or bare-metal servers.
 

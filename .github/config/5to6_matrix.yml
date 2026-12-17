@@ -2,17 +2,16 @@
 
 ---
 
-# all os                  7
+# all os                  6
 # all postgres_flavour    3
 # all postgres version    3
 # proxy routing           2
-# total                   126
+# total                   108
 full: # 125+ clusters do not use this option
   tpa_os_image: &full_tpa_os_image
     - "ubuntu:24.04"
     - "ubuntu:22.04"
     - "debian:12"
-    - "debian:11"
     - "redhat:9"
     - "redhat:8"
     - "sles:15"
@@ -118,14 +117,13 @@ latest-epas-17:
   tpa_proxy_routing: *full_tpa_proxy_routing
   tpa_platform: *full_tpa_platform
   tpa_architecture: *full_tpa_architecture
-# all debian              2
+# all debian              1
 # all flavour             3
 # postgres version 17     1
 # proxy routing           2
-# total                   12
+# total                   6
 debian-full-17:
   tpa_os_image:
-    - "debian:11"
     - "debian:12"
   tpa_postgres_flavour: *full_tpa_postgres_flavour
   tpa_postgres_version:
@@ -194,3 +192,23 @@ latest-pg:
   tpa_proxy_routing: *full_tpa_proxy_routing
   tpa_platform: *full_tpa_platform
   tpa_architecture: *full_tpa_architecture
+
+# debian 12                1
+# postgresql               1
+# postgres version 17      1
+# local routing only       1
+# standalone pgd-proxy     1
+# total                    1
+standalone-proxy-17:
+  tpa_os_image:
+    - "debian:12"
+  tpa_postgres_flavour:
+    - "postgresql"
+  tpa_postgres_version:
+    - 17
+  tpa_proxy_routing:
+    - local
+  tpa_platform: *full_tpa_platform
+  tpa_architecture: *full_tpa_architecture
+  tpa_standalone_proxy:
+    - true

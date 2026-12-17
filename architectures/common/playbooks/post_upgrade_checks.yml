@@ -9,30 +9,32 @@
   become: yes
   environment: "{{ target_environment }}"
   hosts: all
-  tasks: 
+  tasks:
+  # This starts the WAL receiver again on Barman servers we manage (it is
+  # stopped if Barman was not upgraded), resumes this cluster's scheduled
+  # backups on a shared Barman server, and checks Barman health.
   - name: Run Barman checks
+    include_role:
+      name: barman/update
+      tasks_from: post-check.yml
+    vars:
+      target_backups: "{{ barman_backed_nodes|default([]) }}"
     when: "'barman' in role"
-    block:
-    - name: Start WAL receiver on barman nodes (it is stopped if Barman was not upgraded)
-      include_role:
-        name: barman
-        tasks_from: server-start-receive-wal.yml
 
-    - name: Check barman health
-      include_role: 
-        name: test
-        tasks_from: barman/basic.yml
-  
+  # pg-backup-api on a shared Barman server (barman_shared: true) belongs
+  # to the cluster that deployed it: it is never upgraded from here, and
+  # its TLS trust is that cluster's, so it is not checked from here either.
   - name: Run pg-backup-api checks
     include_role:
       name: test
       tasks_from: pg-backup-api.yml
-    when: 
+    when:
     - "'barman' in role"
     - enable_pg_backup_api|default(False)|bool
+    - not barman_shared|default(false)
 
   - name: Run PgBouncer checks
-    include_role: 
+    include_role:
       name: test
       tasks_from: pgbouncer/basic.yml
     when: "'pgbouncer' in role"

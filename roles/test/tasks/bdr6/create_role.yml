@@ -16,13 +16,23 @@
   environment: "{{ target_environment|combine(_task_environment) }}"
   when: inventory_hostname == first_bdr_primary
 
+  # Witness nodes are deliberately excluded from both replication checks
+  # below: per EDB's own docs, "a witness node ... doesn't store or
+  # replicate data" -- it only participates in Raft voting, so it never
+  # receives this (or any) replicated DDL, by design. Confirmed live
+  # (CI run 37447685254, bronze layout): a witness node's rowcount
+  # stayed 0 for the full retry budget, not a timing race -- no amount
+  # of waiting would ever make it see the role. Checking it here was
+  # simply the wrong assertion for that node, not a slow one.
 - name: Check created role
   include_tasks: role_replication.yml
   vars:
     bdr_host: '127.0.0.1'
     bdr_query: "SELECT rolname FROM pg_roles WHERE rolname = '{{ bdr_check_statment_role_name }}';"
     expected_rowcount: 1
-  when: inventory_hostname != first_bdr_primary
+  when: >
+    inventory_hostname != first_bdr_primary
+    and 'witness' not in role
 
 - name: Drop role on primary host
   postgresql_query:
@@ -43,4 +53,6 @@
     bdr_host: '127.0.0.1'
     bdr_query: "SELECT rolname FROM pg_roles WHERE rolname = '{{ bdr_check_statment_role_name }}';"
     expected_rowcount: 0
-  when: inventory_hostname != first_bdr_primary
+  when: >
+    inventory_hostname != first_bdr_primary
+    and 'witness' not in role

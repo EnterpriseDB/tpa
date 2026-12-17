@@ -1,0 +1,234 @@
+# © Copyright EnterpriseDB UK Limited 2015-2026 - All rights reserved.
+
+---
+
+# The starting point for every key here is a BDR-Always-ON cluster running
+# bdr_version 4 (see .github/config/upgrade_matrix.yml, which tests the
+# BDR4->PGD5 hop from the same starting shape). bdr_version 4 only supports
+# postgres_version 12/13/14 (lib/tpaexec/architectures/bdr_always_on.py's
+# supported_versions()), and postgres_flavour "edbpge" is not selectable at
+# initial configure time for bdr_version 4 - BDR4PGDX normalises
+# "pgextended" to "edbpge" itself during reconfigure, so "pgextended" is
+# what exercises that flavour here (same reasoning as upgrade_matrix.yml).
+#
+# OS list deliberately differs from upgrade_matrix.yml's (which still uses
+# redhat:7 alongside debian:11): dropped debian:10 and redhat:7 entirely,
+# since both are 'legacy' per docs/src/distributions.md.
+#
+# debian:11 is dropped entirely (TPA-1669), as a known limitation, not a
+# transient CI flake: its base Docker image build and the Debian apt-pool
+# issues that caused (bullseye-security having gone dark post-EOL, and ~28
+# packages already installed ahead of the live bullseye/bullseye-updates
+# pools as a result -- see
+# platforms/docker/images/common-systemd/systemctl-commands.sh) are fixed.
+# But past that, apt genuinely cannot resolve edb-python312-barman at all
+# for bullseye -- confirmed live: it downloads fine for ubuntu:22.04
+# (jammy) and resolves fine via dnf for redhat:8, but is simply absent
+# from EDB's apt repo index for bullseye. Since every layout in this
+# architecture includes a Barman node, this blocks the whole matrix for
+# debian:11, not just specific configs. TPA-1669 tracks the decision on
+# whether EDB publishes that package for bullseye or this stays permanent;
+# re-add debian:11 here once that's resolved.
+#
+# all os                  2
+# all postgres_flavour    3
+# postgres version        2 (13, 14)
+# all layout              4
+# proxy routing           2
+# total                   96
+full: # 100+ clusters do not use this option
+  tpa_os_image: &full_tpa_os_image
+    - "ubuntu:22.04"
+    - "redhat:8"
+  tpa_postgres_flavour: &full_tpa_postgres_flavour
+    - "postgresql"
+    - "pgextended" # edbpge is not available for bdr4, it will be changed to edbpge during reconfigure
+    - "epas"
+  tpa_postgres_version: &full_tpa_postgres_version
+    - 13
+    - 14
+  tpa_layout: &full_tpa_layout
+    - bronze
+    - silver
+    - gold
+    - platinum
+  tpa_proxy_routing: &full_tpa_proxy_routing
+    - local
+    - global
+  tpa_platform: &full_tpa_platform
+    - "docker"
+  tpa_architecture: &full_tpa_architecture
+    - "BDR-Always-ON"
+
+# latest os               2
+# all postgres_flavour    3
+# postgres 14             1
+# silver layout only      1
+# proxy routing           2
+# total                   12
+latest-silver-14:
+  tpa_os_image:
+    - "redhat:8"
+    - "ubuntu:22.04"
+  tpa_postgres_flavour: *full_tpa_postgres_flavour
+  tpa_postgres_version:
+    - 14
+  tpa_layout:
+    - silver
+  tpa_proxy_routing: *full_tpa_proxy_routing
+  tpa_platform: *full_tpa_platform
+  tpa_architecture: *full_tpa_architecture
+# latest os               2
+# postgresql              1
+# postgres version 14     1
+# silver layout only      1
+# proxy routing           2
+# total                   4
+latest-pg-14:
+  tpa_os_image:
+    - "redhat:8"
+    - "ubuntu:22.04"
+  tpa_postgres_flavour:
+    - "postgresql"
+  tpa_postgres_version:
+    - 14
+  tpa_layout:
+    - silver
+  tpa_proxy_routing: *full_tpa_proxy_routing
+  tpa_platform: *full_tpa_platform
+  tpa_architecture: *full_tpa_architecture
+# latest os               2
+# pgextended->edbpge      1
+# postgres version 14     1
+# silver layout only      1
+# proxy routing           2
+# total                   4
+latest-pge-14:
+  tpa_os_image:
+    - "redhat:8"
+    - "ubuntu:22.04"
+  tpa_postgres_flavour:
+    - "pgextended"
+  tpa_postgres_version:
+    - 14
+  tpa_layout:
+    - silver
+  tpa_proxy_routing: *full_tpa_proxy_routing
+  tpa_platform: *full_tpa_platform
+  tpa_architecture: *full_tpa_architecture
+# latest os               2
+# epas                    1
+# postgres version 14     1
+# silver layout only      1
+# proxy routing           2
+# total                   4
+latest-epas-14:
+  tpa_os_image:
+    - "redhat:8"
+    - "ubuntu:22.04"
+  tpa_postgres_flavour:
+    - "epas"
+  tpa_postgres_version:
+    - 14
+  tpa_layout:
+    - silver
+  tpa_proxy_routing: *full_tpa_proxy_routing
+  tpa_platform: *full_tpa_platform
+  tpa_architecture: *full_tpa_architecture
+# ubuntu                  1
+# postgresql              1
+# postgres version 14     1
+# all layout              4
+# local routing only      1
+# total                   4
+#
+# Dedicated coverage of all four real BDR-Always-ON layout templates
+# (architectures/BDR-Always-ON/templates/layouts/{bronze,silver,gold,
+# platinum}.yml.j2) going straight through BDR4PGDX to PGD-X - bronze/
+# silver are single-location clusters, gold/platinum are multi-location
+# (3 locations), which exercises different bdr_node_groups shapes in
+# BDR4PGDX.apply(). This is the dimension that is genuinely new for the
+# 4to6 path (5to6 and BDR4->PGD5 don't need it), so it gets its own key
+# rather than being folded into the OS/flavour breadth keys below, which
+# fix layout to "silver" to keep their size down. Pinned to ubuntu:22.04
+# (rather than debian:11, as originally) only because that's where the
+# layout dimension itself is exercised; see the top-of-file note on
+# TPA-1669 for why debian:11 isn't used anywhere in this file.
+all-layouts-14:
+  tpa_os_image:
+    - "ubuntu:22.04"
+  tpa_postgres_flavour:
+    - "postgresql"
+  tpa_postgres_version:
+    - 14
+  tpa_layout: *full_tpa_layout
+  tpa_proxy_routing:
+    - local
+  tpa_platform: *full_tpa_platform
+  tpa_architecture: *full_tpa_architecture
+# redhat:7 dropped (legacy, python2-only); only one redhat version is
+# left, so this key is now equivalent to ubuntu-full-14's shape.
+# redhat 8                 1
+# all flavour              3
+# postgres version 14      1
+# silver layout only       1
+# proxy routing            2
+# total                    6
+redhat-full-14:
+  tpa_os_image:
+    - "redhat:8"
+  tpa_postgres_flavour: *full_tpa_postgres_flavour
+  tpa_postgres_version:
+    - 14
+  tpa_layout:
+    - silver
+  tpa_proxy_routing: *full_tpa_proxy_routing
+  tpa_platform: *full_tpa_platform
+  tpa_architecture: *full_tpa_architecture
+# all ubuntu              1
+# all flavour             3
+# postgres version 14     1
+# silver layout only      1
+# proxy routing           2
+# total                   6
+ubuntu-full-14:
+  tpa_os_image:
+    - "ubuntu:22.04"
+  tpa_postgres_flavour: *full_tpa_postgres_flavour
+  tpa_postgres_version:
+    - 14
+  tpa_layout:
+    - silver
+  tpa_proxy_routing: *full_tpa_proxy_routing
+  tpa_platform: *full_tpa_platform
+  tpa_architecture: *full_tpa_architecture
+# ubuntu                  1
+# postgresql              1
+# postgres version 14     1
+# silver, gold layouts    2
+# local routing only      1
+# total                   2
+#
+# Partial upgrade (TPA-1501): each cluster is upgraded by two separate
+# `tpaexec upgrade -e update_hosts=...` runs. Batch 1 is every BDR node
+# except one data node pinned as first_bdr_primary; batch 2 is that node
+# plus the non-BDR instances (see
+# .github/scripts/select_partial_upgrade_hosts.py). silver is a
+# single-location cluster, gold has 3 locations, so the pinned primary
+# and the left-out nodes sit in different node group shapes.
+partial-update-hosts-14:
+  tpa_os_image:
+    - "ubuntu:22.04"
+  tpa_postgres_flavour:
+    - "postgresql"
+  tpa_postgres_version:
+    - 14
+  tpa_layout:
+    - silver
+    - gold
+  tpa_proxy_routing:
+    - local
+  tpa_partial_upgrade:
+    - "true"
+  tpa_platform: *full_tpa_platform
+  tpa_architecture: *full_tpa_architecture

@@ -6,8 +6,10 @@
 
 import shutil
 import os
+import re
 
 import pytest
+import yaml
 
 from tpa.architectures.pgd_s import PGDS
 from tpa.architectures.pgd_x import PGDX
@@ -502,6 +504,56 @@ class TestPGDXArchitecture:
         finally:
             cleanup(CONFIG_PATH["PGDX"])
 
+    def test_pgdx_rejects_postgres_19(self):
+        """PGD-X rejects Postgres 19 and names the supported versions.
+
+        Postgres 19 is accepted by the option parser (it is in
+        POSTGRESQL_SUPPORTED_VERSIONS) but PGD-X has no (19, <bdr>) entry in
+        supported_versions(), so configure must stop with an error that
+        names the unsupported Postgres version and lists the supported ones,
+        rather than silently producing a cluster for a Postgres/PGD
+        combination that does not exist.
+        """
+        from tpa.exceptions import PGDArchitectureError
+
+        cleanup(CONFIG_PATH["PGDX"])
+        argv = self.MINIMUM_PGDX_ARGV + ["--postgresql", "19"]
+
+        try:
+            with pytest.raises(
+                PGDArchitectureError,
+                match=(
+                    "Postgres 19 is not supported by this architecture; "
+                    "supported Postgres versions are 14, 15, 16, 17, 18"
+                ),
+            ) as excinfo:
+                ConfiguredCluster(PGDX, argv, CONFIG_PATH["PGDX"])
+            # The message must not leak the internal "BDR None" placeholder.
+            assert "None" not in str(excinfo.value)
+        finally:
+            cleanup(CONFIG_PATH["PGDX"])
+
+    def test_pgdx_rejects_unsupported_postgres_bdr_combination(self):
+        """An unsupported Postgres/BDR pair names both versions.
+
+        Postgres 13 has a default BDR version (6) but the pair is not in
+        PGD-X's supported_versions(). Because a BDR version was found, the
+        message names both versions rather than the "unsupported Postgres
+        version" wording used when no BDR version could be inferred.
+        """
+        from tpa.exceptions import PGDArchitectureError
+
+        cleanup(CONFIG_PATH["PGDX"])
+        argv = self.MINIMUM_PGDX_ARGV + ["--postgresql", "13"]
+
+        try:
+            with pytest.raises(
+                PGDArchitectureError, match="Postgres 13 with BDR 6 is not supported"
+            ):
+                ConfiguredCluster(PGDX, argv, CONFIG_PATH["PGDX"])
+        finally:
+            cleanup(CONFIG_PATH["PGDX"])
+
     @pytest.mark.parametrize(
         "argv, expected_repos",
         [
@@ -621,6 +673,118 @@ class TestPGDXArchitecture:
         try:
             configured = ConfiguredCluster(PGDX, argv, cluster_path)
             assert configured.cluster_vars["postgres_flavour"] == expected
+        finally:
+            cleanup(cluster_path)
+
+    @pytest.mark.parametrize(
+        "extra_argv, override_options, expected_options",
+        [
+            # Connection Manager flag + override with only an extra group
+            (["--read-write-port", "6432"], None, {"read_write_port": 6432}),
+            # Override options on the top group are kept next to the flag's
+            (
+                ["--read-write-port", "6432"],
+                {"default_commit_scope": "local"},
+                {"read_write_port": 6432, "default_commit_scope": "local"},
+            ),
+            # The explicit flag wins over the same key in the override
+            (
+                ["--read-write-port", "6432"],
+                {"read_write_port": 1111},
+                {"read_write_port": 6432},
+            ),
+            # No Connection Manager flag: override entries are still kept
+            ([], None, {}),
+        ],
+    )
+    def test_pgdx_overrides_from_keeps_bdr_node_groups(
+        self, tmp_path, extra_argv, override_options, expected_options
+    ):
+        """Regression test for TPA-1590: PGD.update_cluster_vars() replaced the
+        whole bdr_node_groups list, dropping entries from --overrides-from."""
+        cluster_path = CONFIG_PATH["PGDX"]
+        cluster_name = os.path.basename(cluster_path)
+        top_name = re.sub("[^a-z0-9_-]", "_", cluster_name.lower())
+        groups = [{"name": "tpa1590_extra_group"}]
+        if override_options:
+            groups.insert(0, {"name": top_name, "options": override_options})
+        override_file = tmp_path / "overrides.yml"
+        override_file.write_text(
+            yaml.safe_dump({"cluster_vars": {"bdr_node_groups": groups}})
+        )
+        argv = (
+            self.STANDARD_PGDX_ARGV
+            # global routing keeps Connection Manager options on the top group
+            + ["--pgd-routing", "global"]
+            + extra_argv
+            + ["--overrides-from", str(override_file)]
+        )
+        cleanup(cluster_path)
+        try:
+            configured = ConfiguredCluster(PGDX, argv, cluster_path)
+            result = configured.cluster_vars["bdr_node_groups"]
+            names = [g["name"] for g in result]
+            assert "tpa1590_extra_group" in names
+            assert names.count(top_name) == 1
+            top = next(g for g in result if g["name"] == top_name)
+            for key, value in expected_options.items():
+                assert top["options"][key] == value
+        finally:
+            cleanup(cluster_path)
+
+    @pytest.mark.parametrize("routing", ["local", "global"])
+    def test_pgdx_overrides_from_merges_subgroups(self, tmp_path, routing):
+        """TPA-1590: override subgroups are kept, and one with the same name as
+        a generated location subgroup is merged, not duplicated."""
+        cluster_path = CONFIG_PATH["PGDX"]
+        top_name = re.sub("[^a-z0-9_-]", "_", os.path.basename(cluster_path).lower())
+        override_file = tmp_path / "overrides.yml"
+        override_file.write_text(
+            yaml.safe_dump(
+                {
+                    "cluster_vars": {
+                        "bdr_node_groups": [
+                            {"name": "tpa1590_custom_sub"},
+                            {
+                                "name": "first_subgroup",
+                                "options": {
+                                    "check_constraints": False,
+                                    "read_only_port": 7000,
+                                },
+                            },
+                        ]
+                    }
+                }
+            )
+        )
+        argv = self.STANDARD_PGDX_ARGV + [
+            "--pgd-routing",
+            routing,
+            "--read-write-port",
+            "6432",
+            "--overrides-from",
+            str(override_file),
+        ]
+        cleanup(cluster_path)
+        try:
+            configured = ConfiguredCluster(PGDX, argv, cluster_path)
+            groups = configured.cluster_vars["bdr_node_groups"]
+            names = [g["name"] for g in groups]
+            assert "tpa1590_custom_sub" in names
+            assert names.count("first_subgroup") == 1
+            assert names.count(top_name) == 1
+            sub = next(g for g in groups if g["name"] == "first_subgroup")
+            # override keys survive, generated keys are added
+            assert sub["options"]["check_constraints"] is False
+            assert sub["options"]["read_only_port"] == 7000
+            assert sub["options"]["location"] == "first"
+            assert sub["parent_group_name"] == top_name
+            target = (
+                sub
+                if routing == "local"
+                else next(g for g in groups if g["name"] == top_name)
+            )
+            assert target["options"]["read_write_port"] == 6432
         finally:
             cleanup(cluster_path)
 
@@ -796,6 +960,7 @@ class TestPGDSDeprecated:
 
 # @patch.object(Architecture, "expand_template", expand_template)
 
+
 # @patch.object(Architecture, "expand_template", expand_template)
 class TestPGDCommon:
     """Test suite for common PGD functionality"""
@@ -830,6 +995,18 @@ class TestPGDCommon:
             assert (
                 version in supported
             ), f"Expected {version} to be in supported versions"
+
+    def test_postgresql_supported_versions_includes_19(self):
+        """Postgres 19 is a valid --postgres-version choice.
+
+        The configure option parsers take their --postgres-version choices
+        from this constant, so 19 must be listed for `--postgresql 19`,
+        `--epas 19`, `--edbpge 19`, `--pgextended 19` and
+        `--postgres-version 19` to be accepted.
+        """
+        from tpa import constants
+
+        assert "19" in constants.POSTGRESQL_SUPPORTED_VERSIONS
 
     @pytest.mark.parametrize("postgres_version", ["13", "14", "16", "18"])
     def test_pgds_construction_raises_regardless_of_postgres_version(

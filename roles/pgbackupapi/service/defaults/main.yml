@@ -29,6 +29,14 @@ apache_conf:
     ca_trust_dir: /etc/pki/trust/anchors
     ca_trust_cmd: update-ca-certificates
     default_conf: /etc/apache2/listen.conf
+# PEM server's own apache vhost (roles/pem/server) also defaults to 443
+# (pem_server_ssl_port). When 'pem-server' is co-located with 'barman' on
+# the same instance, both vhosts would collide on the same port and
+# Apache would serve whichever one loaded first for every request,
+# regardless of SNI -- so default to a different, currently-unused port
+# in that case. A host without 'pem-server' keeps today's default of 443.
+pg_backup_api_ssl_port: "{{ ('pem-server' in role)|ternary(8443, 443) }}"
+
 # server cert vars
 pg_backup_api_ssl_user: "{{ apache_conf[ansible_os_family]['user'] }}"
 pg_backup_api_ssl_group: "{{ apache_conf[ansible_os_family]['group'] }}"

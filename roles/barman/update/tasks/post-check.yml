@@ -1,0 +1,36 @@
+---
+
+# © Copyright EnterpriseDB UK Limited 2015-2026 - All rights reserved.
+
+# Post-upgrade counterpart of health-check.yml: restores whatever the
+# pre-upgrade check paused, then checks Barman health again.
+#
+# On a Barman server that this cluster manages, the WAL receiver is
+# started again (this is a no-op if Barman itself was upgraded, since
+# barman/update already restarted it).
+#
+# On a shared Barman server, the WAL receiver and `barman cron` were never
+# stopped; we only re-enable this cluster's scheduled backups.
+
+- name: Start WAL receiver on barman nodes (it is stopped if Barman was not upgraded)
+  include_role:
+    name: barman
+    tasks_from: server-start-receive-wal.yml
+  when: not barman_shared|default(false)
+
+- name: Resume scheduled backups for this cluster on the shared Barman server
+  include_tasks: resume-backups.yml
+  loop: "{{ target_backups }}"
+  loop_control:
+    loop_var: target_backup_name
+  when: barman_shared|default(false)
+
+- name: Check Barman health
+  include_role:
+    name: test
+    tasks_from: barman/basic.yml
+  when: not barman_shared|default(false)
+
+- name: Check Barman health for the servers backed up for this cluster
+  include_tasks: check-server.yml
+  when: barman_shared|default(false)

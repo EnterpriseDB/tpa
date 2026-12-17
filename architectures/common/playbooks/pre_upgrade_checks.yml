@@ -10,32 +10,40 @@
   environment: "{{ target_environment }}"
   hosts: all
   tasks:
-  - name: Run PgBouncer checks  
+  - name: Run PgBouncer checks
     include_role:
       name: test
       tasks_from: pgbouncer/basic.yml
     when: >
       'pgbouncer' in role
 
+  # pg-backup-api on a shared Barman server (barman_shared: true) belongs
+  # to the cluster that deployed it: it is never upgraded from here, and
+  # its TLS trust is that cluster's, so it is not checked from here either.
   - name: Run pg-backup-api checks
     include_role:
       name: test
       tasks_from: pg-backup-api.yml
-    when: 
+    when:
     - "'barman' in role"
-    - enable_pg_backup_api|default(false)  
+    - enable_pg_backup_api|default(false)
+    - not barman_shared|default(false)
 
   - name: Run Barman checks
     when: "'barman' in role"
     block:
+    # A shared Barman server (barman_shared: true) is managed by another
+    # cluster; its WAL receivers and `barman cron` are left alone, and
+    # barman/update/health-check.yml only pauses this cluster's backups.
     - name: Start the WAL-receiver before checking Barman health (some checks require it to be running)
       include_role:
         name: barman
         tasks_from: server-start-receive-wal.yml
+      when: not barman_shared|default(false)
+    # This will stop the WAL-receiver as we do not want any scheduled
+    # backup jobs to begin during the upgrade
     - name: Check Barman health (this stops the WAL-receiver before checking if any backups are in progress)
       include_role:
-          # This will stop the WAL-receiver as we do not want any scheduled
-          # backup jobs to begin during the upgrade
         name: barman/update
         tasks_from: health-check.yml
       vars:

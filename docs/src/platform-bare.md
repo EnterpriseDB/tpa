@@ -76,7 +76,7 @@ For more details:
 TPA will try to detect the distribution running on target instances,
 and fail if it is not supported. TPA currently supports Debian
 (11/12/13; or bullseye/bookworm/trixie), Ubuntu (22.04/24.04; or
-jammy/noble), and RHEL/Rocky/AlmaLinux (8.x/9.x) on `bare` instances.
+jammy/noble), and RHEL/Rocky/AlmaLinux (8.x/9.x/10.x) on `bare` instances.
 See [Distribution support](distributions.md) for which of these are
 fully as opposed to experimentally supported.
 

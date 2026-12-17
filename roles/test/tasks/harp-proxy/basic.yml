@@ -11,6 +11,22 @@
     name: test
     tasks_from: psycopg2.yml
 
+# harp-proxy's own systemd unit returning from "start" doesn't guarantee
+# the process has actually bound its port yet (the systemd module queries
+# status once, immediately after issuing the start command, rather than
+# polling until active) -- calling this check right after a fresh deploy
+# or restart, with no pause in between (as CI does, but a human operator
+# running commands one at a time rarely would), can otherwise hit a brief
+# "Connection refused" window. Same wait_for-before-connecting pattern
+# switch2cm.yml already uses for Connection Manager's own port.
+- name: Wait for harp-proxy to accept connections
+  ansible.builtin.wait_for:
+    host: "{{ inventory_hostname }}"
+    port: "{{ harp_proxy_port }}"
+    state: started
+    timeout: 60
+    delay: 10
+
 # First, we check that connections through harp-proxy to the backend
 # database are TLS-protected from end-to-end (as a side effect, we
 # ensure that we can connect and issue queries too).

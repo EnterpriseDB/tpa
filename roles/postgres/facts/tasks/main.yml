@@ -67,6 +67,18 @@
   when:
     streaming_from is defined
 
+# Remember the upstream declared in config.yml before we override it below
+# with the instance we are actually streaming from. Roles that need the
+# declared replication topology (e.g., efm/config, which must not take a
+# switchover for a change from cascading to non-cascading) read this. It is
+# set once per run, because this role can be included more than once.
+
+- name: Record the upstream configured in config.yml
+  set_fact:
+    configured_upstream: "{{ upstream|default('') }}"
+  when:
+    configured_upstream is not defined
+
 - name: Override upstream if required
   set_fact:
     upstream: "{{ streaming_from }}"

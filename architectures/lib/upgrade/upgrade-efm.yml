@@ -39,6 +39,7 @@
         tasks_from: efm/basic.yml
       vars:
         efm_bin_dir: "{{ current_efm_bin_dir | default(_efm_bin_dir) }}"
+        efm_version: "{{ _efm_version }}"
     vars:
       # The check-installed task invoked above ensures the installed_efm_versions list is non-empty
       # and contains only a single installed version, so we can safely use the 'first' filter.

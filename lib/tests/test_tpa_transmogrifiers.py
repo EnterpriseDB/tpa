@@ -12,6 +12,7 @@ from tpa.exceptions import ConfigureError
 from tpa.transmogrifier import apply as apply_queue
 from tpa.transmogrifiers import (
     BDR4PGD5,
+    BDR4PGDX,
     PGD5PGDX,
     BdrPackageVersion,
     Repositories,
@@ -61,6 +62,12 @@ class TestTransmogrifiers:
             ),
             (
                 ["--bdr-package-version", "5.5.0"],
+                None,
+                [Common, BdrPackageVersion],
+            ),
+            (
+                # A bare flag (no value) still selects the transmogrifier.
+                ["--bdr-package-version"],
                 None,
                 [Common, BdrPackageVersion],
             ),
@@ -318,7 +325,12 @@ class TestArchitecture:
         "target, specialist_class",
         [
             ("PGD-Always-ON", BDR4PGD5),
-            ("PGD-X", PGD5PGDX),
+            # BDR4PGDX is registered for "PGD-X" rather than PGD5PGDX: it
+            # handles both the already-migrated PGD-Always-ON source (by
+            # delegating to PGD5PGDX internally) and a direct
+            # BDR-Always-ON source in one class, since the dispatcher can
+            # only bind one specialist per target (see bdr4pgdx.py).
+            ("PGD-X", BDR4PGDX),
         ],
     )
     def test_architecture_set_parsed_args_registers_specialist(
@@ -661,6 +673,119 @@ class TestBDR4PGD5:
                 req._applied = True
         assert x.is_ready(basic_bdr_cluster) is True
 
+    def test_bdr4pgd5_apply_camo_with_coexisting_readonly_node(self, basic_bdr_cluster):
+        """A bdr+readonly node sharing a CAMO pair's subgroup must not be
+        miscounted as a third 'data' node (TPA-1663).
+
+        with_bdr_node_kind() had no case for 'readonly', so a readonly
+        instance fell through to the 'data' branch. The CAMO-to-commit-scope
+        conversion below then saw 3 'data' nodes (the 2 CAMO primaries plus
+        the readonly node) in the subgroup and raised ConfigureError, even
+        though the CAMO pair itself is perfectly valid.
+        """
+        basic_bdr_cluster.add_location("known")
+        basic_bdr_cluster.add_instance("a", location_name="known")
+        basic_bdr_cluster.instances.with_name("a").add_role("bdr")
+        basic_bdr_cluster.add_instance("b", location_name="known")
+        basic_bdr_cluster.instances.with_name("b").add_role("bdr")
+        basic_bdr_cluster.add_instance("ro", location_name="known")
+        basic_bdr_cluster.instances.with_name("ro").add_role("bdr")
+        basic_bdr_cluster.instances.with_name("ro").add_role("readonly")
+
+        a = basic_bdr_cluster.instances.with_name("a")[0]
+        b = basic_bdr_cluster.instances.with_name("b")[0]
+        a.set_hostvar("bdr_node_camo_partner", "b")
+        b.set_hostvar("bdr_node_camo_partner", "a")
+
+        basic_bdr_cluster.vars.update({"bdr_node_group": "basic", "bdr_version": "4"})
+
+        x = BDR4PGD5()
+        x._args = Namespace(
+            target_architecture="PGD-Always-ON", pgd_proxy_routing="global"
+        )
+        x.apply(basic_bdr_cluster)
+
+        scopes = basic_bdr_cluster.vars["bdr_commit_scopes"]
+        assert len(scopes) == 1
+        assert scopes[0]["name"] == "camo"
+
+    def test_bdr4pgd5_apply_merges_preexisting_bdr_node_options(
+        self, basic_bdr_cluster
+    ):
+        """route_priority is merged into an existing bdr_node_options dict,
+        not replacing it outright (TPA-1664).
+
+        Before the fix, BDR4PGD5 assigned a brand new
+        {"route_priority": 100} dict to instance.host_vars["bdr_node_options"],
+        silently dropping any other key the operator had already set there
+        by hand (e.g. a custom weight) before reconfigure.
+        """
+        basic_bdr_cluster.add_location("known")
+        basic_bdr_cluster.add_instance("a", location_name="known")
+        basic_bdr_cluster.instances.with_name("a").add_role("bdr")
+        a = basic_bdr_cluster.instances.with_name("a")[0]
+        a.set_hostvar(
+            "bdr_node_options", {"some_custom_key": "keep me", "route_priority": 50}
+        )
+
+        basic_bdr_cluster.vars.update({"bdr_node_group": "basic", "bdr_version": "4"})
+
+        x = BDR4PGD5()
+        x._args = Namespace(
+            target_architecture="PGD-Always-ON", pgd_proxy_routing="global"
+        )
+        x.apply(basic_bdr_cluster)
+
+        assert a.host_vars["bdr_node_options"] == {
+            "some_custom_key": "keep me",
+            "route_priority": 100,
+        }
+
+    def test_bdr4pgd5_apply_merges_cluster_level_bdr_node_options(
+        self, basic_bdr_cluster
+    ):
+        """route_priority is merged into a bdr_node_options dict inherited
+        from cluster_vars, not just one set directly on the instance
+        (TPA-1664 follow-up).
+        """
+        basic_bdr_cluster.add_location("known")
+        basic_bdr_cluster.add_instance("a", location_name="known")
+        basic_bdr_cluster.instances.with_name("a").add_role("bdr")
+        a = basic_bdr_cluster.instances.with_name("a")[0]
+        basic_bdr_cluster.set_var("bdr_node_options", {"weight": 50})
+
+        basic_bdr_cluster.vars.update({"bdr_node_group": "basic", "bdr_version": "4"})
+
+        x = BDR4PGD5()
+        x._args = Namespace(
+            target_architecture="PGD-Always-ON", pgd_proxy_routing="global"
+        )
+        x.apply(basic_bdr_cluster)
+
+        assert a.host_vars["bdr_node_options"] == {
+            "weight": 50,
+            "route_priority": 100,
+        }
+
+    def test_bdr4pgd5_apply_rejects_non_dict_bdr_node_options(self, basic_bdr_cluster):
+        """A non-mapping bdr_node_options raises a clear ConfigureError
+        instead of crashing with a raw TypeError (TPA-1664 follow-up).
+        """
+        basic_bdr_cluster.add_location("known")
+        basic_bdr_cluster.add_instance("a", location_name="known")
+        basic_bdr_cluster.instances.with_name("a").add_role("bdr")
+        a = basic_bdr_cluster.instances.with_name("a")[0]
+        a.set_hostvar("bdr_node_options", "not-a-dict")
+
+        basic_bdr_cluster.vars.update({"bdr_node_group": "basic", "bdr_version": "4"})
+
+        x = BDR4PGD5()
+        x._args = Namespace(
+            target_architecture="PGD-Always-ON", pgd_proxy_routing="global"
+        )
+        with pytest.raises(ConfigureError, match="must be a mapping"):
+            x.apply(basic_bdr_cluster)
+
 
 class TestPGD5PGDX:
     """test suite for PGD5PGDX class"""
@@ -705,6 +830,573 @@ class TestPGD5PGDX:
         for req in x.required:
             req._applied = True
         assert x.is_ready(basic_pgd_cluster) is True
+
+
+class TestBDR4PGDX:
+    """test suite for BDR4PGDX class
+
+    BDR4PGDX is the sole specialist registered for --architecture PGD-X.
+    It supports two source shapes: an already-migrated PGD-Always-ON
+    cluster (delegated to PGD5PGDX, unchanged) and a direct
+    BDR-Always-ON / bdr_version 4 source (converted in one pass). See
+    bdr4pgdx.py for why dispatch can't simply pick between two classes.
+    """
+
+    @pytest.mark.parametrize(
+        "input, expected",
+        [
+            ({"target_architecture": "PGD-X"}, True),
+            ({"target_architecture": "PGD-Always-ON"}, False),
+            ({"target_architecture": "other"}, False),
+        ],
+    )
+    def test_is_applicable(self, input, expected):
+        x = BDR4PGDX()
+        x._args = Namespace(**input)
+        assert x.is_applicable("cluster") == expected
+
+    def test_is_ready_waits_for_repositories(self, basic_bdr_cluster):
+        x = BDR4PGDX()
+        assert x.is_ready(basic_bdr_cluster) is False
+
+    def test_is_ready_after_repositories_applied(self, basic_bdr_cluster):
+        x = BDR4PGDX()
+        for req in x.required:
+            req._applied = True
+        assert x.is_ready(basic_bdr_cluster) is True
+
+    def test_is_ready_excludes_bdr_package_version(self, basic_bdr_cluster):
+        """Mirrors BDR4PGD5: BdrPackageVersion waits on us (via
+        cluster.architecture becoming PGD-X), so it must not gate our own
+        readiness or the two would deadlock."""
+        x = BDR4PGDX()
+        for req in x.required:
+            if not isinstance(req, BdrPackageVersion):
+                req._applied = True
+        assert x.is_ready(basic_bdr_cluster) is True
+
+    def test_check_delegates_for_non_bdr_source(
+        self, basic_pgd_cluster, basic_m1_cluster
+    ):
+        """A non-BDR-Always-ON source is exactly PGD5PGDX's own territory
+        (already migrated, already PGD-X, or unsupported) -- check()
+        must produce the same result PGD5PGDX itself would, not a
+        second, divergent opinion."""
+        x = BDR4PGDX()
+        x._args = Namespace(pgd_proxy_routing="global")
+
+        delegate = PGD5PGDX()
+        delegate._args = x._args
+
+        for cluster in (basic_pgd_cluster, basic_m1_cluster):
+            assert x.check(cluster).errors == delegate.check(cluster).errors
+
+    def test_check_direct_path_requires_bdr_version_4(self, basic_bdr_cluster):
+        x = BDR4PGDX()
+        x._args = Namespace(pgd_proxy_routing="global")
+        basic_bdr_cluster.vars["bdr_version"] = "3"
+        errors = x.check(basic_bdr_cluster).errors
+        assert any("bdr_version 3" in e for e in errors)
+
+    @pytest.mark.parametrize(
+        "pgd_proxy_routing, error",
+        [
+            ("local", None),
+            ("global", None),
+            (None, "--pgd-proxy-routing must be 'global' or 'local', got 'None'"),
+            (
+                "invalid",
+                "--pgd-proxy-routing must be 'global' or 'local', got 'invalid'",
+            ),
+        ],
+    )
+    def test_check_direct_path_pgd_proxy_routing(
+        self, pgd_proxy_routing, error, basic_bdr_cluster
+    ):
+        x = BDR4PGDX()
+        x._args = Namespace(pgd_proxy_routing=pgd_proxy_routing)
+        basic_bdr_cluster.vars["bdr_version"] = "4"
+        errors = x.check(basic_bdr_cluster).errors
+        if error:
+            assert error in errors
+        else:
+            assert not [e for e in errors if "pgd-proxy-routing" in e]
+
+    def test_check_direct_path_topology_warnings(self, basic_bdr_cluster):
+        """Same topology warnings/errors as BDR4PGD5's check() -- the
+        resulting node-group shape is identical either way."""
+        x = BDR4PGDX()
+        x._args = Namespace(pgd_proxy_routing="local")
+        basic_bdr_cluster.vars["bdr_version"] = "4"
+
+        basic_bdr_cluster.add_location("known")
+        basic_bdr_cluster.add_instance("a", location_name="known")
+        basic_bdr_cluster.instances.with_name("a").add_role("bdr")
+        basic_bdr_cluster.add_instance("b", location_name="known")
+        basic_bdr_cluster.instances.with_name("b").add_role("bdr")
+
+        result = x.check(basic_bdr_cluster)
+        assert len(result.errors) == 0
+        assert len(result.warnings) == 2
+
+    def test_apply_direct_path(self, basic_bdr_cluster):
+        """Converts a BDR-Always-ON / bdr_version 4 cluster straight to
+        PGD-X: modern 'enable_routing' key (not the legacy
+        'enable_proxy_routing'), Connection Manager enabled, no pgd-proxy
+        role added (harp-proxy is left alone for
+        upgrade_major_4to6.yml's own retirement step), and
+        upgrade_components defaults to postgres+pgdcli only."""
+        x = BDR4PGDX()
+        x._args = Namespace(
+            target_architecture="PGD-X",
+            pgd_proxy_routing="global",
+        )
+
+        basic_bdr_cluster.add_location("known")
+        basic_bdr_cluster.add_instance("hp", location_name="known")
+        basic_bdr_cluster.instances.with_name("hp").add_role("harp-proxy")
+        basic_bdr_cluster.add_instance("a", location_name="known")
+        basic_bdr_cluster.instances.with_name("a").add_role("bdr")
+        basic_bdr_cluster.add_instance("b", location_name="known")
+        basic_bdr_cluster.instances.with_name("b").add_role("bdr")
+
+        basic_bdr_cluster.vars.update(
+            {
+                "bdr_node_group": "basic",
+                "bdr_version": "4",
+                "postgres_flavour": "postgresql",
+            }
+        )
+
+        x.apply(basic_bdr_cluster)
+
+        top_group = next(
+            g for g in basic_bdr_cluster.vars["bdr_node_groups"] if g["name"] == "basic"
+        )
+        assert top_group["options"]["enable_routing"] is True
+        assert "enable_proxy_routing" not in top_group["options"]
+
+        assert (
+            basic_bdr_cluster.vars["postgres_conf_settings"][
+                "bdr.enable_builtin_connection_manager"
+            ]
+            == "true"
+        )
+        assert "pgd-proxy" not in basic_bdr_cluster.instances.with_name("hp")[0].roles
+        assert basic_bdr_cluster.vars["upgrade_components"] == "postgres, pgdcli"
+        assert basic_bdr_cluster.vars["bdr_version"] == "6"
+        assert basic_bdr_cluster.vars["pgd_flavour"] == "expanded"
+        assert basic_bdr_cluster.vars["failover_manager"] == "pgd"
+        assert basic_bdr_cluster.architecture == "PGD-X"
+
+    def test_apply_direct_path_rejects_non_bdr4(self, basic_bdr_cluster):
+        x = BDR4PGDX()
+        x._args = Namespace(target_architecture="PGD-X", pgd_proxy_routing="global")
+        basic_bdr_cluster.vars["bdr_version"] = "3"
+        with pytest.raises(ConfigureError):
+            x.apply(basic_bdr_cluster)
+
+    def test_apply_delegates_for_non_bdr_source(self, basic_pgd_cluster):
+        """For an already-migrated source, apply() must produce exactly
+        what PGD5PGDX.apply() would -- verified here via its
+        prerequisite guard, which fires identically either way."""
+        x = BDR4PGDX()
+        x._args = Namespace(target_architecture="PGD-X")
+        basic_pgd_cluster.vars["bdr_version"] = "5"
+
+        with pytest.raises(ConfigureError, match="postgres_conf_settings"):
+            x.apply(basic_pgd_cluster)
+
+    def test_description_direct_path(self, basic_bdr_cluster):
+        x = BDR4PGDX()
+        x._args = Namespace(target_architecture="PGD-X", pgd_proxy_routing="global")
+        basic_bdr_cluster.vars["bdr_version"] = "4"
+        desc = x.description(basic_bdr_cluster)
+        assert desc._title == "Convert BDR-Always-ON directly to PGD-X"
+        assert any("Connection Manager" in item for item in desc._items)
+
+    def test_description_direct_path_rejects_non_bdr4(self, basic_bdr_cluster):
+        """--describe never calls check(), so description() must validate
+        bdr_version itself -- otherwise a bad value would silently print a
+        plausible-looking description instead of failing fast."""
+        x = BDR4PGDX()
+        x._args = Namespace(target_architecture="PGD-X", pgd_proxy_routing="global")
+        basic_bdr_cluster.vars["bdr_version"] = "3"
+        with pytest.raises(ConfigureError, match="bdr_version 3"):
+            x.description(basic_bdr_cluster)
+
+    @pytest.mark.parametrize(
+        "pgd_proxy_routing",
+        [None, "invalid"],
+    )
+    def test_description_direct_path_rejects_bad_pgd_proxy_routing(
+        self, pgd_proxy_routing, basic_bdr_cluster
+    ):
+        """Same rationale as test_description_direct_path_rejects_non_bdr4,
+        for the other precondition check() enforces."""
+        x = BDR4PGDX()
+        x._args = Namespace(
+            target_architecture="PGD-X", pgd_proxy_routing=pgd_proxy_routing
+        )
+        basic_bdr_cluster.vars["bdr_version"] = "4"
+        with pytest.raises(ConfigureError, match="--pgd-proxy-routing"):
+            x.description(basic_bdr_cluster)
+
+    def test_description_delegates_for_non_bdr_source(self, basic_pgd_cluster):
+        x = BDR4PGDX()
+        x._args = Namespace(target_architecture="PGD-X")
+
+        delegate = PGD5PGDX()
+        delegate._args = x._args
+
+        assert str(x.description(basic_pgd_cluster)) == str(
+            delegate.description(basic_pgd_cluster)
+        )
+
+
+# The four topology shapes actually exercised for BDR-Always-ON clusters
+# today (architectures/BDR-Always-ON/templates/layouts/*.yml.j2, and see
+# "tpa_layout" in .github/config/upgrade_matrix.yml, which runs every one
+# of these across every postgres_flavour and both proxy-routing modes).
+# Reproduced here as (location -> list of role-lists) so BDR4PGDX can be
+# exercised against the same real-world shapes, not just a synthetic
+# single-location/two-instance cluster.
+_BDR_ALWAYS_ON_LAYOUTS = {
+    # Single location: 3 plain bdr data nodes + 2 harp-proxy in location
+    # 0, a barman-only location with no bdr instances at all (must be
+    # skipped by build_location_node_groups, not crash on it).
+    "silver": {
+        "known": [["bdr"], ["bdr"], ["bdr"], ["harp-proxy"], ["harp-proxy"]],
+        "backup": [["barman"]],
+    },
+    # Single bdr location, but one of the 3 bdr nodes is also a witness
+    # (co-located with data, NOT a witness-only location).
+    "bronze": {
+        "known": [["bdr"], ["bdr"], ["bdr", "witness"], ["harp-proxy"], ["harp-proxy"]],
+        "backup": [["barman"]],
+    },
+    # Three locations: two normal (2 bdr + barman + 2 harp-proxy each),
+    # plus a genuine witness-only location (single bdr+witness instance,
+    # no barman/proxy at all).
+    "gold": {
+        "known": [["bdr"], ["bdr"], ["barman"], ["harp-proxy"], ["harp-proxy"]],
+        "reknown": [["bdr"], ["bdr"], ["barman"], ["harp-proxy"], ["harp-proxy"]],
+        "farknown": [["bdr", "witness"]],
+    },
+    # Same shape as gold, but each normal location also has a bdr+readonly
+    # node alongside its two primaries.
+    "platinum": {
+        "known": [
+            ["bdr"],
+            ["bdr"],
+            ["bdr", "readonly"],
+            ["barman"],
+            ["harp-proxy"],
+            ["harp-proxy"],
+        ],
+        "reknown": [
+            ["bdr"],
+            ["bdr"],
+            ["bdr", "readonly"],
+            ["barman"],
+            ["harp-proxy"],
+            ["harp-proxy"],
+        ],
+        "farknown": [["bdr", "witness"]],
+    },
+}
+
+
+def _build_layout(cluster, layout_name):
+    """Populate the given (empty) Cluster with one of the real-world
+    BDR-Always-ON topology shapes named in _BDR_ALWAYS_ON_LAYOUTS."""
+    n = 0
+    for location_name, node_role_lists in _BDR_ALWAYS_ON_LAYOUTS[layout_name].items():
+        cluster.add_location(location_name)
+        for roles in node_role_lists:
+            n += 1
+            name = f"n{n}"
+            cluster.add_instance(name, location_name=location_name)
+            for role in roles:
+                cluster.instances.with_name(name).add_role(role)
+    return cluster
+
+
+class TestBDR4PGDXRealWorldLayouts:
+    """Exercises BDR4PGDX's direct-conversion path against every
+    topology shape the repo's own BDR-Always-ON layout templates and CI
+    upgrade matrix already produce (bronze/silver/gold/platinum), plus
+    the CAMO and pre-existing-hostvar-override corner cases those
+    layouts can combine with in practice (--enable-camo,
+    bdr_child_group / bdr_node_options already set by hand).
+    """
+
+    @pytest.mark.parametrize("layout_name", sorted(_BDR_ALWAYS_ON_LAYOUTS))
+    @pytest.mark.parametrize("pgd_proxy_routing", ["global", "local"])
+    def test_check_clean_for_every_layout_and_routing_mode(
+        self, layout_name, pgd_proxy_routing
+    ):
+        cluster = _build_layout(
+            Cluster("basic", "BDR-Always-ON", "docker"), layout_name
+        )
+        cluster.vars["bdr_version"] = "4"
+        x = BDR4PGDX()
+        x._args = Namespace(pgd_proxy_routing=pgd_proxy_routing)
+        assert x.check(cluster).errors == []
+
+    def test_apply_silver_single_location_global_routing(self):
+        """Single-location cluster, global routing: routing lands on the
+        top-level group; the one subgroup is explicitly routing=False.
+        The barman-only 'backup' location (no bdr instances) gets no
+        subgroup at all."""
+        cluster = _build_layout(Cluster("basic", "BDR-Always-ON", "docker"), "silver")
+        cluster.vars.update({"bdr_node_group": "basic", "bdr_version": "4"})
+        x = BDR4PGDX()
+        x._args = Namespace(target_architecture="PGD-X", pgd_proxy_routing="global")
+        x.apply(cluster)
+
+        groups = {g["name"]: g for g in cluster.vars["bdr_node_groups"]}
+        assert groups["basic"]["options"]["enable_routing"] is True
+        assert len(groups) == 2  # top group + the one "known" subgroup
+        [sub] = [g for g in groups.values() if "parent_group_name" in g]
+        assert sub["options"]["enable_routing"] is False
+
+    def test_apply_silver_single_location_local_routing(self):
+        """Single-location cluster, local routing: the top-level group's
+        state is made explicit (enable_raft=True, enable_routing=False,
+        via _finalize_routing_state -- mirroring what PgdproxyCM's
+        equivalent pass produces for the two-hop path), and the one
+        subgroup carries enable_routing=True instead -- functionally
+        there's only one possible write leader either way, but the two
+        routing modes still produce a different config.yml shape.
+        Whether PGD's Connection Manager treats these as equivalent for
+        a single-location cluster is a runtime question this test
+        can't answer -- flagged back rather than assumed."""
+        cluster = _build_layout(Cluster("basic", "BDR-Always-ON", "docker"), "silver")
+        cluster.vars.update({"bdr_node_group": "basic", "bdr_version": "4"})
+        x = BDR4PGDX()
+        x._args = Namespace(target_architecture="PGD-X", pgd_proxy_routing="local")
+        x.apply(cluster)
+
+        groups = {g["name"]: g for g in cluster.vars["bdr_node_groups"]}
+        assert groups["basic"]["options"]["enable_raft"] is True
+        assert groups["basic"]["options"]["enable_routing"] is False
+        [sub] = [g for g in groups.values() if "parent_group_name" in g]
+        assert sub["options"]["enable_routing"] is True
+        assert sub["options"]["enable_raft"] is True
+
+    def test_apply_bronze_coexisting_witness_not_witness_only(self):
+        """bronze's witness node shares its location with plain data
+        nodes (not a dedicated witness-only location), so the subgroup
+        must NOT get the witness-only enable_raft=False/routing=False
+        treatment, and the witness node itself must not get
+        bdr_node_options (route_priority)."""
+        cluster = _build_layout(Cluster("basic", "BDR-Always-ON", "docker"), "bronze")
+        cluster.vars.update({"bdr_node_group": "basic", "bdr_version": "4"})
+        x = BDR4PGDX()
+        x._args = Namespace(target_architecture="PGD-X", pgd_proxy_routing="global")
+        x.apply(cluster)
+
+        [sub] = [g for g in cluster.vars["bdr_node_groups"] if "parent_group_name" in g]
+        assert sub["options"]["enable_routing"] is False
+        # Not witness-only, so enable_raft is explicitly True (via
+        # _finalize_routing_state), not the witness-only False.
+        assert sub["options"]["enable_raft"] is True
+
+        witness = cluster.instances.with_role("witness")[0]
+        assert "bdr_node_options" not in witness.host_vars
+        assert witness.host_vars["bdr_child_group"] == sub["name"]
+
+    def test_apply_gold_three_locations_with_witness_only(self):
+        """gold has 3 locations, one of them witness-only: that
+        subgroup must get routing disabled and raft enabled (never both
+        off, which PGD 5.9+ rejects) regardless of the requested routing
+        mode, while the two normal locations follow the requested mode."""
+        cluster = _build_layout(Cluster("basic", "BDR-Always-ON", "docker"), "gold")
+        cluster.vars.update({"bdr_node_group": "basic", "bdr_version": "4"})
+        x = BDR4PGDX()
+        x._args = Namespace(target_architecture="PGD-X", pgd_proxy_routing="local")
+        x.apply(cluster)
+
+        subgroups = {
+            g["options"]["location"]: g
+            for g in cluster.vars["bdr_node_groups"]
+            if "parent_group_name" in g
+        }
+        assert len(subgroups) == 3
+        witness_only_sub = subgroups["farknown"]
+        assert witness_only_sub["options"]["enable_raft"] is True
+        assert witness_only_sub["options"]["enable_routing"] is False
+
+        for loc_name in ("known", "reknown"):
+            assert subgroups[loc_name]["options"]["enable_routing"] is True
+            assert subgroups[loc_name]["options"]["enable_raft"] is True
+
+    def test_apply_platinum_readonly_nodes_get_no_route_priority(self):
+        """platinum's bdr+readonly nodes get a bdr_child_group (they're
+        still part of the subgroup) but must not get bdr_node_options
+        (route_priority), same as witness nodes."""
+        cluster = _build_layout(Cluster("basic", "BDR-Always-ON", "docker"), "platinum")
+        cluster.vars.update({"bdr_node_group": "basic", "bdr_version": "4"})
+        x = BDR4PGDX()
+        x._args = Namespace(target_architecture="PGD-X", pgd_proxy_routing="global")
+        x.apply(cluster)
+
+        for readonly in cluster.instances.with_role("readonly"):
+            assert "bdr_node_options" not in readonly.host_vars
+            assert "bdr_child_group" in readonly.host_vars
+
+        # The two primaries per non-witness-only location still get it.
+        primaries = cluster.instances.with_role("bdr").without_roles(
+            ["witness", "readonly", "subscriber-only"]
+        )
+        for primary in primaries:
+            assert primary.host_vars["bdr_node_options"]["route_priority"] == 100
+
+    def test_apply_no_camo_pairs_is_clean_noop(self):
+        """None of the four layouts use CAMO by default; confirm
+        convert_camo_pairs_to_commit_scopes() leaves the cluster
+        untouched (no bdr_commit_scopes key added) in that case."""
+        cluster = _build_layout(Cluster("basic", "BDR-Always-ON", "docker"), "gold")
+        cluster.vars.update({"bdr_node_group": "basic", "bdr_version": "4"})
+        x = BDR4PGDX()
+        x._args = Namespace(target_architecture="PGD-X", pgd_proxy_routing="global")
+        x.apply(cluster)
+        assert "bdr_commit_scopes" not in cluster.vars
+
+    def test_apply_camo_pair_two_data_nodes_no_witness(self):
+        """A CAMO pair between the two plain primaries in a location
+        with no witness (gold's 'known' location) converts cleanly to a
+        commit scope, and both partners still get the normal
+        route_priority treatment -- CAMO doesn't interact with which
+        nodes get routing priority, every non-witness/readonly/
+        subscriber-only data node in the subgroup gets it regardless."""
+        cluster = _build_layout(Cluster("basic", "BDR-Always-ON", "docker"), "gold")
+        cluster.vars.update({"bdr_node_group": "basic", "bdr_version": "4"})
+
+        primaries = cluster.instances.in_location("known").with_role("bdr")
+        a, b = primaries[0], primaries[1]
+        a.set_hostvar("bdr_node_camo_partner", b.name)
+        b.set_hostvar("bdr_node_camo_partner", a.name)
+
+        x = BDR4PGDX()
+        x._args = Namespace(target_architecture="PGD-X", pgd_proxy_routing="global")
+        x.apply(cluster)
+
+        scopes = cluster.vars["bdr_commit_scopes"]
+        assert len(scopes) == 1
+        assert scopes[0]["name"] == "camo"
+        assert scopes[0]["origin"] == a.host_vars["bdr_child_group"]
+        assert a.host_vars["bdr_node_options"]["route_priority"] == 100
+        assert b.host_vars["bdr_node_options"]["route_priority"] == 100
+
+    def test_apply_camo_pair_with_coexisting_witness_in_same_subgroup(self):
+        """A CAMO pair plus a witness sharing the same subgroup (2 data
+        + 1 witness, the documented CAMO-with-witness shape) converts
+        cleanly -- distinct from bronze/gold's witness nodes, which
+        don't share a subgroup with any CAMO pair."""
+        cluster = Cluster("basic", "BDR-Always-ON", "docker")
+        cluster.add_location("known")
+        cluster.add_instance("a", location_name="known")
+        cluster.instances.with_name("a").add_role("bdr")
+        cluster.add_instance("b", location_name="known")
+        cluster.instances.with_name("b").add_role("bdr")
+        cluster.add_instance("w", location_name="known")
+        cluster.instances.with_name("w").add_role("bdr")
+        cluster.instances.with_name("w").add_role("witness")
+        cluster.vars.update({"bdr_node_group": "basic", "bdr_version": "4"})
+
+        a = cluster.instances.with_name("a")[0]
+        b = cluster.instances.with_name("b")[0]
+        a.set_hostvar("bdr_node_camo_partner", "b")
+        b.set_hostvar("bdr_node_camo_partner", "a")
+
+        x = BDR4PGDX()
+        x._args = Namespace(target_architecture="PGD-X", pgd_proxy_routing="global")
+        x.apply(cluster)
+
+        assert len(cluster.vars["bdr_commit_scopes"]) == 1
+
+    def test_apply_camo_pair_with_coexisting_readonly_node(self):
+        """platinum-shaped locations have a bdr+readonly node sharing
+        the same subgroup as the two CAMO-eligible primaries.
+        with_bdr_node_kind() excludes readonly nodes from the subgroup's
+        CAMO-eligible members (TPA-1663), so the readonly node is no
+        longer miscounted as a third 'data' node -- the CAMO pair itself
+        (the 2 primaries) converts cleanly, same as the plain
+        witness-coexistence case above."""
+        cluster = _build_layout(Cluster("basic", "BDR-Always-ON", "docker"), "platinum")
+        cluster.vars.update({"bdr_node_group": "basic", "bdr_version": "4"})
+
+        primaries = (
+            cluster.instances.in_location("known")
+            .with_role("bdr")
+            .without_role("readonly")
+        )
+        a, b = primaries[0], primaries[1]
+        a.set_hostvar("bdr_node_camo_partner", b.name)
+        b.set_hostvar("bdr_node_camo_partner", a.name)
+
+        x = BDR4PGDX()
+        x._args = Namespace(target_architecture="PGD-X", pgd_proxy_routing="global")
+        x.apply(cluster)
+
+        assert len(cluster.vars["bdr_commit_scopes"]) == 1
+
+    def test_apply_preserves_preexisting_bdr_child_group_override(self):
+        """A bdr_child_group already set by hand before reconfigure
+        (e.g. a previously-customised config.yml) is preserved, not
+        overwritten -- build_location_node_groups only fills it in when
+        absent."""
+        cluster = _build_layout(Cluster("basic", "BDR-Always-ON", "docker"), "silver")
+        cluster.vars.update({"bdr_node_group": "basic", "bdr_version": "4"})
+        first_bdr = cluster.instances.with_role("bdr")[0]
+        first_bdr.set_hostvar("bdr_child_group", "custom_group_name")
+
+        x = BDR4PGDX()
+        x._args = Namespace(target_architecture="PGD-X", pgd_proxy_routing="global")
+        x.apply(cluster)
+
+        assert first_bdr.host_vars["bdr_child_group"] == "custom_group_name"
+
+    def test_apply_merges_preexisting_bdr_node_options(self):
+        """Like bdr_child_group, an existing bdr_node_options dict is
+        merged into, not replaced outright: route_priority is added/
+        updated but any other key a user had set there by hand (e.g. a
+        custom weight) survives (TPA-1664)."""
+        cluster = _build_layout(Cluster("basic", "BDR-Always-ON", "docker"), "silver")
+        cluster.vars.update({"bdr_node_group": "basic", "bdr_version": "4"})
+        first_bdr = cluster.instances.with_role("bdr")[0]
+        first_bdr.set_hostvar(
+            "bdr_node_options", {"some_custom_key": "keep me", "route_priority": 50}
+        )
+
+        x = BDR4PGDX()
+        x._args = Namespace(target_architecture="PGD-X", pgd_proxy_routing="global")
+        x.apply(cluster)
+
+        assert first_bdr.host_vars["bdr_node_options"] == {
+            "some_custom_key": "keep me",
+            "route_priority": 100,
+        }
+
+    def test_apply_normalises_pgextended_postgres_flavour(self):
+        """The CI upgrade matrix explicitly notes that pgextended
+        clusters get changed to edbpge 'during reconfigure' -- confirm
+        BDR4PGDX's own direct path does this normalisation too (it's
+        not part of the shared bdr_topology.py helpers)."""
+        cluster = _build_layout(Cluster("basic", "BDR-Always-ON", "docker"), "silver")
+        cluster.vars.update(
+            {
+                "bdr_node_group": "basic",
+                "bdr_version": "4",
+                "postgres_flavour": "pgextended",
+            }
+        )
+        x = BDR4PGDX()
+        x._args = Namespace(target_architecture="PGD-X", pgd_proxy_routing="global")
+        x.apply(cluster)
+        assert cluster.vars["postgres_flavour"] == "edbpge"
 
 
 class TestCommon:
@@ -934,27 +1626,76 @@ class TestBdrPackageVersion:
         basic_pgd_cluster.vars["bdr_package_version"] = "completely-bogus"
         assert len(x.check(basic_pgd_cluster).errors) == 0
 
-    def test_description_propagates_bad_cluster_vars_version(self, basic_pgd_cluster):
+    def test_description_discards_unparseable_stale_value_when_no_arg(
+        self, basic_pgd_cluster
+    ):
         """If cluster.vars["bdr_package_version"] is unparseable and no
-        --bdr-package-version arg was supplied to override it, a dry-run
-        must surface that as an error rather than silently producing a
-        description (epoch-prefix / wildcard syntax is easy to typo)."""
+        --bdr-package-version arg was supplied, apply() is going to drop
+        the stale value outright (see apply()'s no-arg branch) rather
+        than try to interpret it — so description() must predict that
+        same outcome instead of raising on the old, soon-to-be-discarded
+        value."""
         x = BdrPackageVersion()
         x._args = Namespace(bdr_package_version=None, target_architecture=None)
         basic_pgd_cluster.vars["bdr_package_version"] = "not-a-version"
         basic_pgd_cluster.vars["default_pgd_proxy_options"] = {"listen_port": 6432}
-        with pytest.raises(ConfigureError, match="Cannot parse package version"):
-            x.description(basic_pgd_cluster)
+        items = x.description(basic_pgd_cluster)._items
+        assert any("Remove bdr_package_version" in item for item in items)
 
-    def test_apply_propagates_bad_cluster_vars_version(self, basic_pgd_cluster):
-        """Apply mirrors description: no silent 'assume modern' fallback,
-        so a malformed value that slipped past check() surfaces here."""
+    def test_apply_discards_unparseable_stale_value_when_no_arg(
+        self, basic_pgd_cluster
+    ):
+        """Apply mirrors description: a malformed *existing* value with
+        no arg to override it is simply dropped, not parsed."""
         x = BdrPackageVersion()
         x._args = Namespace(bdr_package_version=None, target_architecture=None)
         basic_pgd_cluster.vars["bdr_package_version"] = "not-a-version"
         basic_pgd_cluster.vars["default_pgd_proxy_options"] = {"listen_port": 6432}
-        with pytest.raises(ConfigureError, match="Cannot parse package version"):
-            x.apply(basic_pgd_cluster)
+        x.apply(basic_pgd_cluster)
+        assert "bdr_package_version" not in basic_pgd_cluster.vars
+
+    def test_apply_removes_stale_bdr_package_version_when_no_arg(
+        self, basic_pgd_cluster
+    ):
+        """No --bdr-package-version arg: a pin left over from a previous
+        major-version line is dropped so the next `tpaexec upgrade`
+        installs the latest available version, rather than silently
+        becoming a no-op against a pin for the wrong line (see
+        docs/src/tpaexec-upgrade.md's package-version pinning warning)."""
+        x = BdrPackageVersion()
+        x._args = Namespace(bdr_package_version=None, target_architecture=None)
+        basic_pgd_cluster.vars["bdr_package_version"] = "4:4.4.1*"
+        x.apply(basic_pgd_cluster)
+        assert "bdr_package_version" not in basic_pgd_cluster.vars
+
+    def test_bare_flag_drops_pin_and_adds_read_listen_port(self, basic_pgd_cluster):
+        """A bare --bdr-package-version (parsed from the command line, as
+        `reconfigure` does for a minor upgrade) drops a pin below 5.5 and
+        adds the read_listen_port that the unpinned (latest) version needs."""
+        (x,) = [
+            t
+            for t in transmogrifiers_from_args(["--bdr-package-version"])
+            if isinstance(t, BdrPackageVersion)
+        ]
+        basic_pgd_cluster.vars["bdr_package_version"] = "*5.3*"
+        basic_pgd_cluster.vars["default_pgd_proxy_options"] = {"listen_port": 6432}
+        x.apply(basic_pgd_cluster)
+        assert "bdr_package_version" not in basic_pgd_cluster.vars
+        assert (
+            basic_pgd_cluster.vars["default_pgd_proxy_options"]["read_listen_port"]
+            == DEFAULT_READ_LISTEN_PORT
+        )
+
+    def test_apply_overwrites_stale_bdr_package_version_when_arg_given(
+        self, basic_pgd_cluster
+    ):
+        """An explicit --bdr-package-version replaces any existing pin
+        rather than merely coexisting with it."""
+        x = BdrPackageVersion()
+        x._args = Namespace(bdr_package_version="5.9.0", target_architecture=None)
+        basic_pgd_cluster.vars["bdr_package_version"] = "4:4.4.1*"
+        x.apply(basic_pgd_cluster)
+        assert basic_pgd_cluster.vars["bdr_package_version"] == "5.9.0"
 
     def test_apply_records_version_arg(self, basic_pgd_cluster):
         """Supplying --bdr-package-version writes it into cluster.vars
@@ -1157,3 +1898,152 @@ class TestBDR4PGD5ReadListenPort:
         proxy_options = basic_bdr_cluster.vars["default_pgd_proxy_options"]
         assert proxy_options["listen_port"] == 6432
         assert proxy_options["read_listen_port"] == DEFAULT_READ_LISTEN_PORT
+
+
+class TestBDR4PGDXFollowUps:
+    """Direct-path behaviour for witness-only groups, HARP http options,
+    bdr_version validation and CAMO error messages."""
+
+    @staticmethod
+    def _apply(layout_name, pgd_proxy_routing, **cluster_vars):
+        cluster = _build_layout(
+            Cluster("basic", "BDR-Always-ON", "docker"), layout_name
+        )
+        cluster.vars.update({"bdr_node_group": "basic", "bdr_version": "4"})
+        cluster.vars.update(cluster_vars)
+        x = BDR4PGDX()
+        x._args = Namespace(
+            target_architecture="PGD-X", pgd_proxy_routing=pgd_proxy_routing
+        )
+        x.apply(cluster)
+        return cluster
+
+    @pytest.mark.parametrize("layout_name", sorted(_BDR_ALWAYS_ON_LAYOUTS))
+    @pytest.mark.parametrize("pgd_proxy_routing", ["global", "local"])
+    def test_no_subgroup_has_routing_and_raft_both_disabled(
+        self, layout_name, pgd_proxy_routing
+    ):
+        cluster = self._apply(layout_name, pgd_proxy_routing)
+        for group in cluster.vars["bdr_node_groups"]:
+            if "parent_group_name" not in group:
+                continue
+            options = group["options"]
+            assert options.get("enable_routing") or options.get("enable_raft")
+
+    @pytest.mark.parametrize("pgd_proxy_routing", ["global", "local"])
+    def test_subscriber_only_group_always_has_options(self, pgd_proxy_routing):
+        """build_location_node_groups() creates the subscriber-only group
+        (when subscriber-only instances exist) up front, outside the
+        per-location loop that gives every other subgroup an explicit
+        options dict -- under local routing specifically, _finalize_
+        routing_state() used to only touch the top-level group by name,
+        leaving subscriber-only with no options key at all. That shape
+        crashes upgrade_major_4to6.yml's
+        selectattr('options.enable_routing', 'equalto', true) with
+        AnsibleUndefinedVariable instead of evaluating falsy."""
+        cluster = Cluster("basic", "BDR-Always-ON", "docker")
+        cluster.add_location("known")
+        cluster.add_instance("a", location_name="known")
+        cluster.instances.with_name("a").add_role("bdr")
+        cluster.add_instance("b", location_name="known")
+        cluster.instances.with_name("b").add_role("bdr")
+        cluster.add_instance("s", location_name="known")
+        cluster.instances.with_name("s").add_role("bdr")
+        cluster.instances.with_name("s").add_role("subscriber-only")
+        cluster.vars.update({"bdr_node_group": "basic", "bdr_version": "4"})
+
+        x = BDR4PGDX()
+        x._args = Namespace(
+            target_architecture="PGD-X", pgd_proxy_routing=pgd_proxy_routing
+        )
+        x.apply(cluster)
+
+        subscriber_group = next(
+            g
+            for g in cluster.vars["bdr_node_groups"]
+            if g.get("node_group_type") == "subscriber-only"
+        )
+        assert "enable_routing" in subscriber_group["options"]
+        assert subscriber_group["options"]["enable_routing"] is False
+
+    @pytest.mark.parametrize(
+        "pgd_proxy_routing, routing_group",
+        [("global", "basic"), ("local", None)],
+    )
+    def test_harp_http_options_move_to_routing_group(
+        self, pgd_proxy_routing, routing_group
+    ):
+        cluster = self._apply(
+            "gold",
+            pgd_proxy_routing,
+            harp_http_options={"enable": True, "secure": True, "port": 9090},
+        )
+        routing = [
+            g
+            for g in cluster.vars["bdr_node_groups"]
+            if str(g.get("options", {}).get("enable_routing")).lower() == "true"
+        ]
+        assert routing
+        if routing_group:
+            assert [g["name"] for g in routing] == [routing_group]
+        for group in cluster.vars["bdr_node_groups"]:
+            options = group.get("options", {})
+            if group in routing:
+                assert options["http_port"] == 9090
+                assert options["use_https"] is True
+            else:
+                assert "http_port" not in options
+                assert "use_https" not in options
+        assert "pgd_http_options" not in cluster.vars
+        # harp roles still run until harp-proxy is retired
+        assert cluster.vars["harp_http_options"]["port"] == 9090
+
+    def test_harp_http_options_without_port_only_sets_use_https(self):
+        cluster = self._apply(
+            "silver", "global", harp_http_options={"enable": True, "secure": True}
+        )
+        options = cluster.vars["bdr_node_groups"][0]["options"]
+        assert options["use_https"] is True
+        assert "http_port" not in options
+
+    @pytest.mark.parametrize(
+        "value, message",
+        [
+            (4, "quoted string"),
+            (None, "is not set"),
+            ("3", "only bdr_version 4 is supported"),
+        ],
+    )
+    def test_check_rejects_bad_bdr_version(self, value, message):
+        cluster = _build_layout(Cluster("basic", "BDR-Always-ON", "docker"), "silver")
+        cluster.vars["bdr_version"] = value
+        x = BDR4PGDX()
+        x._args = Namespace(pgd_proxy_routing="global")
+        errors = x.check(cluster).errors
+        assert any(message in e for e in errors)
+
+    def test_camo_error_messages_name_the_instances(self):
+        def apply_with(setup):
+            cluster = _build_layout(
+                Cluster("basic", "BDR-Always-ON", "docker"), "silver"
+            )
+            cluster.vars.update({"bdr_node_group": "basic", "bdr_version": "4"})
+            setup(cluster.instances)
+            x = BDR4PGDX()
+            x._args = Namespace(target_architecture="PGD-X", pgd_proxy_routing="global")
+            with pytest.raises(ConfigureError) as exc:
+                x.apply(cluster)
+            return str(exc.value)
+
+        message = apply_with(
+            lambda i: i.with_name("n1").set_hostvar("bdr_node_camo_partner", "nope")
+        )
+        assert "nope" in message and "n1" in message and "{" not in message
+
+        def mismatched_groups(i):
+            i.with_name("n1").set_hostvar("bdr_node_camo_partner", "n2")
+            i.with_name("n2").set_hostvar("bdr_node_camo_partner", "n1")
+            i.with_name("n2").set_hostvar("bdr_child_group", "elsewhere")
+
+        message = apply_with(mismatched_groups)
+        assert "n2" in message and "elsewhere" in message and "{" not in message

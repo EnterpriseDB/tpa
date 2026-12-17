@@ -4,7 +4,7 @@ description: Configuring a BDR-Always-ON cluster with TPA.
 
 # BDR-Always-ON
 
-EDB Postgres Distributed 3.7 or 4 in an Always-ON
+[EDB Postgres® AI Distributed](https://www.enterprisedb.com/docs/pgd/4/) (PGD) 3.7 or 4 in an Always-ON
 configuration, suitable for use in test and production.
 
 This architecture requires an EDB subscription. 
@@ -24,7 +24,7 @@ and barman each; plus a bdr+witness in a third location
 4. platinum: gold, but with one bdr+readonly (logical standby) added to
 each of the main locations
 
-You can check EDB's Postgres Distributed Always On Architectures
+You can check EDB's PGD Always On Architectures
 [whitepaper](https://www.enterprisedb.com/promote/bdr-always-on-architectures)
 for the detailed layout diagrams.
 
@@ -80,7 +80,7 @@ More detail on the options is provided in the following section.
 
 ### More detail about BDR-Always-ON configuration
 
-You must specify `--layout layoutname` to set one of the supported BDR
+You must specify `--layout layoutname` to set one of the supported
 use-case variations. The permitted arguments are bronze, silver, gold, and
 platinum. The bronze, gold and platinum layouts have a PGD witness node
 to ensure odd number of nodes for Raft consensus majority. Witness nodes do

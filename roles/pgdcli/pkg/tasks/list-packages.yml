@@ -5,7 +5,10 @@
 # PGD cli only makes sense as a separate package for BDR4 and PGD5
 # PGD6 merges it with the core bdr extension package.
 # we still allow this package to be added when pgdcli is in the role list
-#  to let pgd-cli be installed as a standalone tool on any node.
+#  to let pgd-cli be installed as a standalone tool on any node -- but not
+#  on a node that also has bdr in role at bdr_version 6+, since that node's
+#  own bdr package already bundles pgd-cli and we'd otherwise install the
+#  standalone package on top of it for no reason.
 - include_role: name=pkg/add_to_list
   vars:
     list_contents: "{{
@@ -18,7 +21,7 @@
         )
       }}"
   when: >
-    'pgdcli' in role
+    ('pgdcli' in role and not ('bdr' in role and bdr_version is version('6', '>=')))
     or 'pgd-proxy' in role
     or ('bdr' in role and bdr_version is version('4', '>=') and bdr_version is version('6', '<'))
 

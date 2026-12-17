@@ -172,7 +172,6 @@ patroni:
   tpa_platform:
     - docker
   tpa_os_image:
-    - "debian:11"
     - "debian:12"
     - "redhat:8"
     - "redhat:9"
@@ -181,6 +180,14 @@ patroni:
     - "epas"
     - "edbpge"
   tpa_postgres_version: *default_tpa_postgres_version
+  include:
+    # Postgres 19 is tested with the community flavour only
+    - cpu_architecture: "amd64"
+      tpa_architecture: "M1"
+      tpa_platform: "docker"
+      tpa_os_image: "debian:12"
+      tpa_postgres_flavour: "postgresql"
+      tpa_postgres_version: 19
 m1_layouts:
   cpu_architecture: *default_cpu_architecture
   tpa_architecture:

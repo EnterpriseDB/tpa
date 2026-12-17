@@ -226,6 +226,13 @@ M1:
       tpa_failover_manager: "patroni"
     - tpa_postgres_flavour: "epas"
       tpa_failover_manager: "efm"
+    # Postgres 19 is tested with the community flavour only
+    - tpa_architecture: "M1"
+      cpu_architecture: *default_cpu_architecture
+      tpa_os_image: *default_os_image
+      tpa_postgres_flavour: "postgresql"
+      tpa_postgres_version: 19
+      tpa_failover_manager: "repmgr"
 
 BDR-Always-ON:
   tpa_architecture: ["BDR-Always-ON"]

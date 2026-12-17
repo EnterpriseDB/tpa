@@ -9,7 +9,7 @@
 
 # We stop services and unmount and close any LUKS-encrypted volumes.
 
-- name: Start Postgres on cluster {{ cluster_dir }}
+- name: Stop Postgres on cluster {{ cluster_dir }}
   any_errors_fatal: true
   max_fail_percentage: 0
   become_user: root
@@ -17,12 +17,25 @@
   environment: "{{ target_environment }}"
   hosts: role_postgres
   tasks:
+  # Stop the failover manager first, so that it does not react to
+  # Postgres going away (repmgrd would try to reconnect, EFM would
+  # treat the primary's database as failed and promote a standby).
+
   - service:
       name: repmgr
       state: stopped
     when: >
-      ('primary' in role or 'replica' in role)
+      failover_manager == 'repmgr'
+      and ('primary' in role or 'replica' in role)
       and 'bdr' not in role
+
+  - include_role:
+      name: efm/restart
+    vars:
+      efm_service_end_state: stopped
+    when: >
+      failover_manager == 'efm'
+      and 'efm' in role
 
   - service:
       name: postgres

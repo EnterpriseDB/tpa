@@ -7,3 +7,7 @@
     name: "{{ repo.rpm_url }}"
     state: present
     disable_gpg_check: yes
+  register: result
+  retries: 5
+  delay: 10
+  until: result is success

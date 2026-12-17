@@ -17,6 +17,10 @@ from ..checkresult import CheckResult
 from ..exceptions import ConfigureError
 from ..transmogrifier import Transmogrifier
 from .bdr_package_version import BdrPackageVersion
+from .bdr_topology import (
+    build_location_node_groups,
+    convert_camo_pairs_to_commit_scopes,
+)
 from .repositories import Repositories
 
 
@@ -128,204 +132,15 @@ class BDR4PGD5(Transmogrifier):
         if instances.with_role("harp-proxy").add_role("pgd-proxy"):
             cluster.vars["default_pgd_proxy_options"] = {"listen_port": 6432}
 
-        # Initialise bdr_node_groups (which is not expected to be set in a BDR4
-        # cluster—it was supported in theory, but in practice it wouldn't have
-        # worked properly).
-
-        if cluster.vars.get("bdr_node_groups"):
-            raise ConfigureError(
-                "Can't reconfigure BDR4 clusters with bdr_node_groups defined"
-            )
-
-        # We define an entry for the top group (which must always exist), and
-        # create one additional BDR group per location.
-        #
-        # If the old cluster had subscriber-only instances, we would have added
-        # a subscriber-only group for them by default. If we find this to be the
-        # case, we make this explicit in the new configuration.
-
-        top = cluster.vars["bdr_node_group"]
-        bdr_node_groups = [{"name": top}]
+        # Node-group construction (and CAMOv1 -> commit-scope conversion
+        # below) is shared with BDR4PGDX (the direct BDR-Always-ON -> PGD-X
+        # path), which needs the same topology but writes the modern
+        # 'enable_routing' key directly instead of the legacy
+        # 'enable_proxy_routing' key used here. See bdr_topology.py.
 
         pgd_proxy_routing = self.args.pgd_proxy_routing
-
-        if pgd_proxy_routing == "global":
-            bdr_node_groups[0]["options"] = {"enable_proxy_routing": True}
-
-        subscribers = instances.with_roles(["bdr", "subscriber-only"])
-        if subscribers:
-            if subscribers.with_hostvar("bdr_child_group"):
-                raise ConfigureError(
-                    "Can't reconfigure clusters with subscriber-only "
-                    "instances that use non-default groups"
-                )
-
-            # Now we know that there were subscriber-only nodes that would have
-            # been in the default subscriber-only group (added automatically by
-            # postgres/bdr:bdr3/init.yml), which looks like this:
-
-            bdr_node_groups.append(
-                {
-                    "name": "subscriber-only",
-                    "node_group_type": "subscriber-only",
-                    "parent_group_name": top,
-                }
-            )
-
-            subscribers.set_hostvar("bdr_child_group", "subscriber-only")
-
-        for loc in cluster.locations:
-            loc_instances = instances.in_location(loc.name)
-
-            if len(loc_instances.with_role("bdr")) > 0:
-                group = {
-                    "name": loc.sub_group_name,
-                    "parent_group_name": top,
-                    "options": {"location": loc.name},
-                }
-
-                # Local routing enables subgroup RAFT and proxy routing,
-                # and witness-only locations have both disabled.
-
-                loc_witnesses = loc_instances.with_role("witness")
-
-                for instance in loc_instances:
-                    if instance in instances.with_role("bdr") + instances.with_role(
-                        "pgd-proxy"
-                    ):
-                        if "bdr_child_group" not in instance.host_vars:
-                            instance.host_vars["bdr_child_group"] = group["name"]
-
-                    # Add route_priority to bdr data nodes that pgd-proxy
-                    # nodes can route to.
-                    if instance in instances.with_role("bdr").without_roles(
-                        ["witness", "subscriber-only", "readonly"]
-                    ):
-                        instance.host_vars["bdr_node_options"] = {
-                            "route_priority": 100,
-                        }
-
-                if set(loc_witnesses.get_names()) == set(loc_instances.get_names()):
-                    loc._witness_only = True
-                if loc.witness_only:
-                    group["options"].update(
-                        {
-                            "enable_raft": False,
-                            "enable_proxy_routing": False,
-                        }
-                    )
-
-                elif pgd_proxy_routing == "local":
-                    group["options"].update(
-                        {
-                            "enable_raft": True,
-                            "enable_proxy_routing": True,
-                        }
-                    )
-                bdr_node_groups.append(group)
-
-        cluster.vars.update({"bdr_node_groups": bdr_node_groups})
-
-        if "harp_http_options" in cluster.vars:
-            cluster.vars["pgd_http_options"] = cluster.vars["harp_http_options"].copy()
-
-        # To configure CAMO, we need to define one commit scope per subgroup
-        # containing CAMO pairs, and set it as the default commit scope for the
-        # corresponding subgroup. (Note that it's possible, albeit unlikely, for
-        # a BDR4 cluster to have bdr_commit_scopes defined.)
-
-        bdr_commit_scopes = cluster.vars.get("bdr_commit_scopes", [])
-
-        camo_instances = instances.with_hostvar("bdr_node_camo_partner")
-        for instance in camo_instances:
-            partner_name = instance.host_vars.get("bdr_node_camo_partner")
-            partner = camo_instances.with_name(partner_name).maybe()
-            if not partner:
-                raise ConfigureError(
-                    f"Can't find CAMO partner named {partner_name} for "
-                    "instance {instance.name}"
-                )
-
-            # To enable CAMO, the partners must be in the same subgroup, and the
-            # group must comprise 2 data nodes, or 2 data nodes and 1 witness.
-            # Nothing else will work.
-
-            subgroup = instance.host_vars.get("bdr_child_group")
-            partner_group = partner.host_vars.get("bdr_child_group")
-            if subgroup != partner_group:
-                raise ConfigureError(
-                    f"Instances {instance.name} (group: {subgroup}) and "
-                    "{partner_name} (group: {partner_group}) must be in the "
-                    "same node group to enable CAMO"
-                )
-
-            members = instances.with_role("bdr").with_hostvar(
-                "bdr_child_group", value=subgroup
-            )
-
-            data_nodes = members.with_bdr_node_kind("data")
-            witness_nodes = members.with_bdr_node_kind("witness")
-
-            if (
-                len(data_nodes) != 2
-                or len(witness_nodes) not in [0, 1]
-                or len(members) > len(data_nodes) + len(witness_nodes)
-            ):
-                raise ConfigureError(
-                    f"Cannot enable CAMO for subgroup {subgroup}. Group must "
-                    "contain exactly 2 data nodes + 1 optional witness only."
-                )
-
-            # Generate an appropriate scope for the partners
-            # by checking for bdr4 or bdr3 equivalent config
-            # already defined in the cluster.
-            # get postgres_conf_settings
-            pg_conf_settings = instance.get_hostvar("postgres_conf_settings", {})
-            # get existing synchronous_replication_availability value or default to ASYNC
-            sra = pg_conf_settings.get("synchronous_replication_availability", "ASYNC")
-            timeout = pg_conf_settings.get("bdr.global_commit_timeout", 60)
-
-            if sra.casefold() in ["WAIT".casefold(), "OFF".casefold()]:
-                rule = f"ALL ({subgroup}) ON durable CAMO"
-            else:
-                rule = f"ALL ({subgroup}) ON durable CAMO DEGRADE ON (timeout = {timeout}s, require_write_lead = true) TO {sra.upper()}"
-
-            scope = {
-                "name": "camo",
-                "origin": subgroup,
-                "rule": rule,
-            }
-
-            # Do nothing if the first partner already defined the scope.
-            if [
-                s
-                for s in bdr_commit_scopes
-                if s["name"] == scope["name"] and s["origin"] == scope["origin"]
-            ]:
-                continue
-
-            bdr_commit_scopes.append(scope)
-
-        if bdr_commit_scopes:
-            cluster.vars["bdr_commit_scopes"] = bdr_commit_scopes
-            for instance in cluster.instances:
-                self._remove_unwanted_nested_var(
-                    instance,
-                    "postgres_conf_settings",
-                    "synchronous_replication_availability",
-                )
-                self._remove_unwanted_nested_var(
-                    instance, "postgres_conf_settings", "bdr.global_commit_timeout"
-                )
-
-    def _remove_unwanted_nested_var(self, instance, var_name, nested_var):
-        for x in instance.effective_vars().maps:
-            try:
-                del x[var_name][nested_var]
-                if not x[var_name]:
-                    del x[var_name]
-            except KeyError:
-                continue
+        build_location_node_groups(cluster, pgd_proxy_routing)
+        convert_camo_pairs_to_commit_scopes(cluster)
 
     def _bdr_3to5_changes(self, cluster):
         """Specific changes for BDR3 to PGD5 upgrade."""

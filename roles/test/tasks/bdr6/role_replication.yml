@@ -1,4 +1,14 @@
 
+# This checks that a DDL statement (CREATE/DROP ROLE) issued on the
+# primary has replicated to this node -- logical replication is async,
+# so checking immediately afterward is a real race, not a hypothetical
+# one: confirmed live (CI run 37443835530, bronze layout, a
+# previously-untested multi-node shape for this check) one peer saw the
+# new role (rowcount 1) while another, checked at the same moment, still
+# saw rowcount 0. A short retry budget is enough here -- unlike a
+# post-topology-change wait elsewhere in this codebase, this is
+# steady-state replication lag among already-joined, healthy nodes, not
+# recovery from a cluster-wide event.
 - name: Statement on node {{ bdr_host }}
   postgresql_query:
     conninfo: "{{ bdr_connection_manager_route_dsn|dbname(bdr_database, user=postgres_user, host=bdr_host) }}"
@@ -6,6 +16,9 @@
   become_user: "{{ postgres_user }}"
   become: yes
   register: bdr_query_result
+  until: bdr_query_result.rowcount|int == expected_rowcount
+  retries: 10
+  delay: 2
   vars:
     _task_environment:
       PGPASSWORD: "{{ vars['%s_password' % postgres_user] }}"

@@ -3,7 +3,7 @@
 # © Copyright EnterpriseDB UK Limited 2015-2026 - All rights reserved.
 
 - action: set_fact
-  args: >
+  args: >-
     {{
       ('{"bdr_version_num": %s, "bdr_major_version": %s}' % (
         cluster_facts.databases[bdr_database].bdr.bdr_version_num,

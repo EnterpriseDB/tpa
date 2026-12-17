@@ -9,12 +9,6 @@ your TPA cluster (`tpaexec deploy` will not perform upgrades).
 
 (This command replaces the earlier `tpaexec update-postgres` command.)
 
-!!! Note
-TPA does not yet support using the `tpaexec upgrade` command for clusters
-that have shared Barman and/or shared PEM configurations, and will add
-this functionality in a future release.
-!!!
-
 ## Introduction
 
 If you make any changes to config.yml, the way to apply those changes is
@@ -42,9 +36,9 @@ depend on the failover manager used:
 - [repmgr](repmgr.md#minor-update-for-repmgr-using-tpaexec-upgrade)
 
 The following components are able to be upgraded on **BDR-Always-ON**/**PGD-Always-ON**
-architectures, depending on the BDR version used:
+architectures, depending on the [EDB Postgres® AI Distributed](https://www.enterprisedb.com/docs/pgd/latest/) (PGD) version used:
 
-- [pgdcli](pgd-cli.md#updating-pgd-cli-using-tpaexec-upgrade) (v1 for BDR 4,
+- [pgdcli](pgd-cli.md#updating-pgd-cli-using-tpaexec-upgrade) (v1 for PGD 4,
 v5 for PGD5)
 - [pgd-proxy](pgd-proxy.md#updating-pgd-proxy-using-tpaexec-upgrade) (only for PGD5)
 
@@ -55,10 +49,10 @@ What TPA can upgrade is dependent on architecture:
 - The M1 architecture and all applicable failover managers for M1, `upgrade` can perform minor
 version upgrades of `Postgres`, the corresponding failover manager (`EFM`, `Patroni` or `repmgr`)
 and any non-architecture specific components that are selected.
-- With PGD architectures, `upgrade` will perform minor version upgrades of Postgres and the BDR
-extension as well as `pgd-cli` and `pgd-proxy` if they are explicitly opted-in.
+- With PGD architectures, `upgrade` will perform minor version upgrades of Postgres and the `bdr`
+    extension as well as `pgd-cli` and `pgd-proxy` if they are explicitly opted-in.
 - With PGD architectures, and only in combination with the `reconfigure` command, `upgrade` can
-perform major-version upgrades of the BDR extension.
+perform major-version upgrades of the `bdr` extension.
 
 Support for upgrading other cluster components was added in TPA `v23.41.0`
 _Certain components (such as `EFM`) are an exception. Consult the `upgrade` section of each
@@ -102,7 +96,7 @@ state. Run `tpaexec test <cluster>` to exercise the standard health
 checks. The upgrade process itself runs pre-upgrade health checks, but
 discovering a problem ahead of time gives you longer to address it.
 
-For any BDR enabled architecture, also confirm that all nodes appear in
+For any PGD architecture, also confirm that all nodes appear in
 its catalogue:
 
 ```sql
@@ -290,7 +284,7 @@ Confirm that all services restarted cleanly:
 tpaexec cmd <cluster> all -m shell -a 'systemctl is-active postgres'
 ```
 
-For PGD clusters, confirm that BDR has fully reconverged:
+For PGD clusters, confirm that PGD has fully reconverged:
 
 ```sql
 SELECT node_name, peer_state_name FROM bdr.node_summary;
@@ -374,13 +368,44 @@ version selection](#package-version-selection) for details.
 
 ### Shared Barman or shared PEM clusters
 
-TPA does not currently support running `tpaexec upgrade` against
-clusters with shared Barman or shared PEM configurations. The
-restriction is enforced by the upgrade's preconditions, which abort
-early. Until support is added, upgrades for these cluster shapes
-need to be performed manually outside TPA — see [After a manual
-major-version Postgres upgrade](reconciling-local-changes.md#after-a-manual-major-version-postgres-upgrade)
-for how to reconcile the cluster afterwards.
+A [shared Barman server](barman.md#shared-barman-server) or [shared PEM
+server](pem.md#shared-pem-server) (`barman_shared: true` or
+`pem_shared: true`) is deployed and managed by a different cluster, and
+`tpaexec upgrade` never installs packages or rewrites configuration on
+it. The upgrade otherwise proceeds normally for the rest of the cluster:
+
+- Postgres and every other component on this cluster's own instances
+  are upgraded as usual.
+
+- The `barman`, `pg-backup-api` and `pem-server` components are not
+  upgraded on a shared instance. Naming one of them explicitly in
+  `--components` aborts the upgrade before anything is changed, with a
+  message telling you to run that upgrade from the cluster that
+  deployed the shared server. With `--components=all` they are skipped
+  with a warning and the rest of the upgrade runs.
+
+- On a shared Barman server, only this cluster's scheduled backups are
+  paused for the duration of the upgrade; the WAL receivers and
+  scheduled backups of other clusters using the same server are left
+  running. The pre- and post-upgrade Barman health checks cover only
+  the servers that back up this cluster, and the pg-backup-api health
+  check is not run against a shared Barman server. If the upgrade
+  stops before it completes, these backups stay paused until you run
+  the upgrade again to the end; see [Barman](barman.md) for how to
+  resume them by hand.
+
+- PEM is upgraded agents first, then server, following EDB's [PEM
+  upgrade instructions](https://www.enterprisedb.com/docs/pem/latest/upgrading/upgrading_pem_installation/upgrading_pem_installation_linux_rpm/).
+  Within one cluster `tpaexec upgrade` already runs the `pem-agent`
+  upgrade before the `pem-server` upgrade. When several clusters share
+  a PEM server, run `tpaexec upgrade --components=pem-agent` in each
+  cluster that uses it first, then upgrade the PEM server from the
+  cluster that deployed it (see [Upgrading clusters that use a shared
+  PEM server](pem.md#upgrading-clusters-that-use-a-shared-pem-server)).
+
+- As for `tpaexec deploy`, `EDB_PEM_CREDENTIALS_FILE` must be exported
+  when running `tpaexec upgrade` on a cluster that uses a shared PEM
+  server (see [Shared PEM server](pem.md#shared-pem-server)).
 
 ## Component selection
 
@@ -394,18 +419,18 @@ By default, `tpaexec upgrade` will update Postgres alone if the `--components` f
 tpaexec upgrade ~/clusters/speedy
 ```
 
-!!! Note upgrade_components default for a BDR 3/4 → PGD 5 reconfigure
-Reconfiguring a BDR 3/4 cluster to PGD 5 writes
+!!! Note upgrade_components default for a PGD 3.x/4 → PGD 5 reconfigure
+Reconfiguring a PGD 3.x/4 cluster to PGD 5 writes
 `upgrade_components: postgres, pgd-proxy, pgdcli` into `config.yml` (unless you
 have already set `upgrade_components` yourself). This is because that upgrade
 must do more than update Postgres — it migrates harp-proxy to pgd-proxy in the
 same run, and moves pgdcli onto the PGD 5 line — and these three components must
 be upgraded together. If you want to upgrade Postgres alone, set
 `upgrade_components: postgres` explicitly in `config.yml` (or pass
-`--components=postgres`); note that a major BDR 3/4 → PGD 5 upgrade refuses to
+`--components=postgres`); note that a major PGD 3.x/4 → PGD 5 upgrade refuses to
 upgrade some but not all of `postgres`, `pgd-proxy` and `pgdcli`.
 
-This default is written only by the BDR 3/4 → PGD 5 reconfigure. A cluster
+This default is written only by the PGD 3.x/4 → PGD 5 reconfigure. A cluster
 configured directly as PGD 5 does not set `upgrade_components`, so a routine
 minor PGD 5 upgrade uses the default of `postgres` and upgrades Postgres only;
 add `pgd-proxy` and `pgdcli` (or set `upgrade_components: all`) if you also want
@@ -512,8 +537,8 @@ TPA does not support as it may break compatibility.
 
 Sometimes an upgrade involves additional steps beyond installing new
 packages and restarting services. For example, in order to upgrade from
-BDR4 to PGD5, one must set up new package repositories and make certain
-changes to the BDR node and group configuration during the process.
+PGD4 to PGD5, one must set up new package repositories and make certain
+changes to the PGD node and group configuration during the process.
 
 In such cases, where there are complex steps required as part of the
 process of effecting a software upgrade, `tpaexec upgrade` will perform
@@ -528,7 +553,7 @@ unrelated pending changes before you begin the software upgrade process.
 
 ## Upgrading from BDR-Always-ON to PGD-Always-ON
 
-To upgrade from BDR-Always-ON to PGD-Always-ON (that is, from BDR3/4 to
+To upgrade from BDR-Always-ON to PGD-Always-ON (that is, from PGD 3.x/4 to
 PGD5), first run `tpaexec reconfigure`:
 
 ```shell
@@ -561,23 +586,23 @@ the ansible inventory. The upgrade process does the following:
 2. For each instance in the cluster, checks that it has the correct
    repositories configured and that the required postgres packages are
    available in them.
-3. For each BDR node in the cluster, one at a time:
-    - Fences the node off to ensure that harp-proxy doesn't send any
+3.  For each PGD node in the cluster, one at a time:
+    -   Fences the node off to ensure that harp-proxy doesn't send any
       connections to it.
-    - Stops, updates, and restarts postgres, including replacing BDR4
-      with PGD5.
+    - Stops, updates, and restarts postgres, including replacing PGD4
+        with PGD5.
     - Unfences the node so it can receive connections again.
     - Updates pgbouncer and pgd-cli, as applicable for this node.
-4. For each instance in the cluster, updates its BDR configuration
-   specifically for BDR v5
+4. For each instance in the cluster, updates its PGD configuration
+    specifically for PGD 5
 5. For each proxy node in the cluster, one at a time:
     - Sets up pgd-proxy.
     - Stops harp-proxy.
     - Starts pgd-proxy.
 6. Removes harp-proxy and its support files.
 
-!!! Note Resuming an interrupted BDR 4 → PGD 5 upgrade
-If a BDR 4 → PGD 5 upgrade is interrupted partway through (for example by a
+!!! Note Resuming an interrupted PGD 4 → PGD 5 upgrade
+If a PGD 4 → PGD 5 upgrade is interrupted partway through (for example by a
 network or package-repository blip), you can recover simply by re-running
 `tpaexec upgrade`. TPA detects a cluster whose data nodes have already reached
 PGD 5 but whose harp-proxy has not yet been replaced by pgd-proxy, and resumes
@@ -585,7 +610,7 @@ the migration from where it left off rather than mistaking it for a minor
 upgrade. No manual workaround is required.
 
 Because the harp → pgd-proxy migration must run in the same job that upgrades
-the data nodes, a BDR 3/4 → PGD 5 upgrade requires `postgres, pgd-proxy, pgdcli`
+the data nodes, a PGD 3.x/4 → PGD 5 upgrade requires `postgres, pgd-proxy, pgdcli`
 (or `all`) to be included in `upgrade_components` — which is the default written
 by the reconfigure to PGD 5. These three must be upgraded together; if you have
 explicitly narrowed `upgrade_components` so that it includes some but not all of
@@ -698,7 +723,43 @@ The `switch2cm` command performs the following operations:
    - Unfences the node and verifies connectivity
 
 This process follows the official [EDB Connection Manager Migration
-procedure](https://www.enterprisedb.com/docs/pgd/latest/upgrades/manual_overview/#pgd-5---moving-from-pgd-proxy-to-connection-manager).
+procedure](/pgd/latest/upgrades/upgrading-postgres-and-pgd/pgd5-to-pgd6/#moving-to-connection-manager-first).
+
+#### Standalone pgd-proxy nodes
+
+!!! Warning Do not use without an EDB-agreed migration plan
+`PGD 6`'s Connection Manager is part of the `bdr` extension and
+runs on the `bdr` nodes. A standalone `pgd-proxy` instance runs no
+Postgres, so it cannot become a Connection Manager node, and a cluster
+with `pgd-proxy` on nodes separate from the `bdr` nodes does not fit
+the `PGD-X` architecture out of the box. `--standalone-proxy` does not
+change that and does not by itself lead to `PGD 6` - it only enables
+Connection Manager on the `bdr` nodes as one step of a larger plan.
+Clusters like this need a migration plan agreed with EDB, which will
+likely include manually decommissioning the standalone `pgd-proxy`
+nodes before `tpaexec upgrade` can take the cluster the rest of the
+way to `PGD-X`. Do not run the command below unless you have such a
+plan.
+!!!
+
+If your `pgd-proxy` instances run on nodes separate from the `bdr`
+nodes (rather than co-hosted), and you have agreed a migration plan
+with EDB along the lines above, pass `--standalone-proxy` instead of
+going through Step 1.1:
+
+```shell
+tpaexec switch2cm ~/clusters/speedy --standalone-proxy
+```
+
+This mode works only on nodes with the `bdr` role (it aborts if any
+`bdr` node still has the `pgd-proxy` role), does not require
+`tpaexec reconfigure` or any change to `config.yml`, restarts each
+node only once (there is no `pgd-proxy` service on it to stop), and
+assumes the default Connection Manager ports
+(`<postgres_port>+1000`, `+1001`, `+1002`). Nodes that still run
+`pgd-proxy` separately are left untouched by this command; Connection
+Manager runs side by side with them until you manually retire
+`pgd-proxy` as part of your agreed plan.
 
 ### Stage 1 Complete
 
@@ -758,13 +819,13 @@ the ansible inventory. The upgrade process does the following:
 2. For each instance in the cluster, checks that it has the correct
    repositories configured and that the required postgres packages are
    available in them.
-3. For each BDR node in the cluster, one at a time:
-    - Fences the node off so there are no connections to it.
+3.  For each PGD node in the cluster, one at a time:
+    -   Fences the node off so there are no connections to it.
     - Stops, updates, and restarts postgres, including replacing PGD5
       with PGD6.
     - Unfences the node so it can receive connections again.
     - Updates pgbouncer and pgd-cli, as applicable for this node.
-4. Applies BDR configuration specifically for BDR v6
+4.  Applies PGD configuration specifically for PGD 6
 
 ### Upgrade Complete
 
@@ -782,7 +843,7 @@ software versions, the upgrade process does the following:
 2. Checks that the nodes to be upgraded have their repositories
    configured and updated, including local repositories.
 3. Checks that updated packages can be installed
-4. Upgrade each BDR node in the cluster one at a time:
+4.  Upgrade each PGD node in the cluster one at a time:
 
    **Important:** To ensure high availability, if the write leader is among the
    nodes being upgraded, it will be the very last node to be upgraded.
@@ -791,7 +852,7 @@ software versions, the upgrade process does the following:
    - Stops postgres
    - Updates postgres and PGD packages
    - Unfences the node so it can receive connections again
-   - Checks that the BDR cluster has re-established Raft consensus
+   - Checks that the PGD cluster has re-established Raft consensus
    - Checks that the upgraded node is listening on the configured ports
 5. Re-runs the cluster health checks
 6. Outputs information about the upgraded packages
@@ -802,7 +863,8 @@ When upgrading an existing PGD-Always-ON (PGD5) cluster to the latest available
 software versions, the upgrade process does the following:
 
 1. Checks that all preconditions for upgrading the cluster are
-   met, including that it is not a shared PEM or shared Barman cluster.
+   met, including the [rules for shared PEM or shared Barman
+   servers](#shared-barman-or-shared-pem-clusters).
 2. Runs pre-upgrade health checks for all components, as applicable to the cluster,
    including that no Barman backup is underway (this stops the WAL-receiver)
 3. For each instance in the cluster, checks that it has the correct
@@ -810,7 +872,7 @@ software versions, the upgrade process does the following:
    available in them.
 4. Checks that all selected components are able to be updated to the
    desired version (if a package version is provided)
-5. For each BDR node in the cluster, one at a time:
+5.  For each PGD node in the cluster, one at a time:
    - Fences the node off to ensure that pgd-proxy doesn't send any
    connections to it.
    - Stops, updates, and restarts postgres.
@@ -839,7 +901,8 @@ For BDR-Always-ON clusters, the upgrade process goes through the cluster instanc
 one by one and does the following:
 
 1. Checks that all preconditions for upgrading the cluster are
-   met, including that it is not a shared PEM or shared Barman cluster.
+   met, including the [rules for shared PEM or shared Barman
+   servers](#shared-barman-or-shared-pem-clusters).
 2. Runs pre-upgrade health checks for all components, as applicable to the cluster,
    including that no Barman backup is underway (this stops the WAL-receiver)
 3. For each instance in the cluster, checks that it has the correct
@@ -869,7 +932,8 @@ from the primary to one of the upgraded replicas, update the primary, and
 switchover back to the initial primary node.
 
 1. Checks that all preconditions for upgrading the cluster are
-   met, including that it is not a shared PEM or shared Barman cluster.
+   met, including the [rules for shared PEM or shared Barman
+   servers](#shared-barman-or-shared-pem-clusters).
 2. Runs pre-upgrade health checks for all components, as applicable to the cluster,
    including that no Barman backup is underway (this stops the WAL-receiver)
 3. For each instance in the cluster, checks that it has the correct
@@ -915,15 +979,60 @@ support clusters running different versions across data nodes.
 
 - For **PGD-Always-ON/BDR-Always-ON**, this is supported **only** during minor version upgrades.
 
+- For a **BDR-Always-ON cluster (PGD 4) upgraded directly to PGD-X (PGD 6)**, it is supported as
+described in [Upgrading from PGD 4 to PGD 6 in several batches](#upgrading-from-pgd-4-to-pgd-6-in-several-batches).
+
 ### Best Practice for PGD-Always-ON/BDR-Always-ON
 
-When performing a minor upgrade on a subset of PGD nodes, it is highly recommended to update the **RAFT leader nodes last**. This strategy avoids potential issues with post-upgrade checks while the cluster is running mixed versions of BDR.
+When performing a minor upgrade on a subset of PGD nodes, it is highly recommended to update the **RAFT leader nodes last**. This strategy avoids potential issues with post-upgrade checks while the cluster is running mixed versions of PGD.
+
+### Upgrading from PGD 4 to PGD 6 in several batches
+
+After `tpaexec reconfigure --architecture PGD-X` has converted a BDR-Always-ON cluster running
+PGD 4.4 or later, `tpaexec upgrade` upgrades it straight to PGD 6 and replaces HARP with the built-in
+Connection Manager. You can run this upgrade in several batches, each selecting some of the nodes
+with `update_hosts`, and repeat the command until every node has been upgraded:
+
+```bash
+tpaexec upgrade ~/clusters/speedy -e update_hosts=quirk,keeper
+tpaexec upgrade ~/clusters/speedy -e update_hosts=quaver,quartz,zipper
+```
+
+Each batch upgrades the selected nodes one at a time, in the same way as a full run. The move from
+HARP to Connection Manager is a change to the whole cluster, so TPA does it only once every `bdr` node
+runs PGD 6. TPA asks each node for its version (`bdr.bdr_version()`) at that point; it does not
+rely on which hosts you selected, and a node that cannot be reached counts as not upgraded.
+Until the last node is upgraded:
+
+- HARP keeps routing client connections, and nothing is removed from any node;
+- the node groups are not created and routing is not enabled;
+- the run ends with a message that lists the steps that are deferred.
+
+The batch that upgrades the last node then creates the node groups, enables routing, stops
+harp-proxy on every proxy node, removes HARP and runs the final health check, as a full run does.
+The harp-proxy nodes do not have to be part of that last batch: they are stopped and cleaned up
+anyway, and they are left alone in earlier batches even if you include them.
+
+Before you start, read [Planning your upgrade](https://www.enterprisedb.com/docs/pgd/latest/upgrades/planning_upgrade/)
+in the PGD documentation. In particular:
+
+- The cluster runs mixed PGD 4 and PGD 6 nodes between batches. Keep that period as short as you can,
+  take a backup first, and check cluster health after each batch. Downgrades are not supported.
+- CAMO pairs are removed before their nodes are upgraded and are recreated as commit scopes once the
+  upgrade is complete, so CAMO protection is not active during the mixed period.
+- Schema changes (DDL) on an upgraded node can be rejected while a PGD 4 node is still in the group, with
+  `cannot not use "bdr.default_replica_identity=auto" on BDR group which contains nodes older than 5`.
+  Postpone schema changes until the last batch is complete. Ordinary data changes are not affected.
+- If clients connect to Connection Manager over TLS, set `ssl = on` on every node before you upgrade
+  to PGD 6.5.1 or later.
+- Applications keep connecting through HARP until the last batch. You switch them to Connection Manager
+  yourself.
 
 ### PGD-S and PGD-X
 
 `tpaexec upgrade` arranges for the current write leader to be
 upgraded last in PGD-S and PGD-X clusters automatically: the
 Postgres/PGD rolling phase is split into two `serial: 1` plays, one
-for every BDR data node except the current write leader and one for
+for every PGD data node except the current write leader and one for
 the write leader itself. No additional steps are required to achieve
 the leader-last sequence on these architectures.

@@ -35,7 +35,7 @@ replicas.
 
 For BDR-Always-ON clusters, use the
 [HAProxy server pool management commands](tpaexec-server-pool.md) to
-perform maintenance on PGD instances.
+perform maintenance on [EDB Postgres® AI Distributed](https://www.enterprisedb.com/docs/pgd/latest/) (PGD) instances.
 
 ## Repmgr redirect pgbouncer
 

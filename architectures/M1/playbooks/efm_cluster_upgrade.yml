@@ -2,9 +2,10 @@
 
 # © Copyright EnterpriseDB UK Limited 2015-2026 - All rights reserved.
 
-# We must check that 'tpaexec upgrade' is not run on a cluster
-# that uses shared PEM or share Barman
-# ('pem_shared' or 'barman_shared' are 'true') in the 'config.yml'
+# A shared PEM or Barman server ('pem_shared' or 'barman_shared' set to
+# 'true' in config.yml) is managed by another cluster and is never
+# upgraded from this one; the preconditions refuse an explicit request
+# to upgrade a component that lives on it.
 - name: Import upgrade precondition checks
   import_playbook: "{{ tpa_dir }}/architectures/common/playbooks/upgrade_preconditions.yml"
 
@@ -43,6 +44,7 @@
         tasks_from: efm/basic.yml
       vars:
         efm_bin_dir: "{{ current_efm_bin_dir | default(_efm_bin_dir) }}"
+        efm_version: "{{ _efm_version }}"
     vars:
       # The check-installed task invoked above ensures the installed_efm_versions list is non-empty
       # and contains only a single installed version, so we can safely use the 'first' filter.
@@ -215,7 +217,11 @@
       target: "{{ chosen_replica }}"
       primary: "{{ chosen_primary }}"
     when:
-      chosen_primary in groups['g_update_hosts']
+      - chosen_primary in groups['g_update_hosts']
+      - upgrade_selector|strict_selects('postgres') or upgrade_selector|strict_selects('all')
+      # can_upgrade_postgres is only set on Postgres hosts, but these plays
+      # run on all hosts (including the witness), so read it from the primary.
+      - hostvars[chosen_primary].can_upgrade_postgres|default(false)
 
 # Note: this role was calculated earlier, so it's outdated after the
 # switchover, but it correctly identifies the instance to use.
@@ -264,7 +270,11 @@
       primary: "{{ chosen_replica }}"
       managed_switchover: true
     when:
-      chosen_primary in groups['g_update_hosts']
+      - chosen_primary in groups['g_update_hosts']
+      - upgrade_selector|strict_selects('postgres') or upgrade_selector|strict_selects('all')
+      # can_upgrade_postgres is only set on Postgres hosts, but these plays
+      # run on all hosts (including the witness), so read it from the primary.
+      - hostvars[chosen_primary].can_upgrade_postgres|default(false)
 
 # This will update PgBouncer, pg-backup-api, Barman, PEM server and PEM agent
 # if they are selected components and their packages are able to be upgraded.

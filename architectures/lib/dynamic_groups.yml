@@ -9,6 +9,23 @@
   hosts: all
   tasks:
 
+  # A PEM server with `pem_shared: true` or a Barman server with
+  # `barman_shared: true` is deployed and managed by a different cluster;
+  # this cluster only references it. The upgrade must treat such an
+  # instance as read-only: it is never added to g_update_hosts, so no
+  # package is checked, installed or reconfigured on it, and the
+  # upgrade_preconditions playbook refuses an explicit request to
+  # upgrade a component that lives on it.
+  - name: Record PEM and Barman instances that are managed by another cluster
+    set_fact:
+      shared_instances: "{{ shared_instances|default([])|union([member])|list }}"
+    loop: "{{ groups['role_pem-server']|default([])|union(groups['role_barman']|default([]))|list }}"
+    loop_control:
+      loop_var: member
+    when: >
+      hostvars[member].pem_shared|default(false)
+      or hostvars[member].barman_shared|default(false)
+
   - name: Create dynamic group for the instances to upgrade
     add_host:
       group: g_update_hosts
@@ -18,6 +35,7 @@
     loop_control:
       loop_var: member
     changed_when: false
+    when: member not in shared_instances|default([])
 
   - name: Create a list of data nodes backed up by Barman servers
     set_fact:

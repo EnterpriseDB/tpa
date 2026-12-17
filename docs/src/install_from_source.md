@@ -27,7 +27,7 @@ cluster_vars:
 
 TPA will build and install extensions one by one in the order
 listed, so you can build extensions that depend on another (such as
-pglogical and BDR) by mentioning them in the correct order.
+pglogical and `bdr`) by mentioning them in the correct order.
 
 Each entry must specify a `name`, `git_repository_url`, and
 `git_repository_ref` (default: `master`) to build. You can use

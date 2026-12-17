@@ -85,7 +85,6 @@ For example:
   - --enable-smtp true
   - --enable-heartbeat-connection
   - --allow-batch-probes true
-  - -l DEBUG1
 ```
 
 The [PEM documentation](https://www.enterprisedb.com/docs/pem/latest/registering_agent/#registering-a-pem-agent-using-the-pemworker-utility)
@@ -106,7 +105,8 @@ If this list is empty, no extensions will be automatically included.
 
 By default, the PEM server creates a self-signed certificate pair,
 `server-pem.crt` and `server-pem.key` and configures the webserver to use them
-for HTTPS access.
+for HTTPS access. TPA keeps the private key, whether generated or
+user-provided, owned by root with mode 0600.
 
 The size of `server-pem.key` can be modified adding the variable `pem_rsa_key_size`
 to the `cluster_vars` section:
@@ -148,7 +148,12 @@ with the respective file names as values for the `vars:` under the pem server
 instance or `cluster_vars` in the cluster config file.
 
 TPA will handle copying these files over to the pem server instance and
-configure the webserver accordingly.
+configure the webserver accordingly. The files are copied on every
+`tpaexec deploy`, so to renew the certificate, replace the files under
+`ssl/pemserver` and deploy again; the web server is restarted when they
+change. The certificate file must contain the server certificate followed
+by any intermediate CA certificates, because the web server is not given
+a separate chain file.
 
 ```yaml
 - Name: my-pem-server
@@ -166,12 +171,19 @@ configure the webserver accordingly.
 PEM supports collating servers and/or agents into **groups** and **clusters**.
 You can specify this grouping from TPA by setting the following instance variables.
 
+!!! Note These options cannot be changed by subsequent deploys
+The options described in this section are set when the given agent or server is first registered with PEM.
+TPA does not provide the facility to modify these options after they have been set, they must be managed from PEM itself.
+!!!
+
 On instances with the `pem-agent` role, but without `pem-server` role:
 
 - `monitoring_group` specifies the name of the group to which the Postgres server on this instance will be assigned. If not specified it defaults to the value of `pem_server_group`.
 - `monitoring_agent_group` specifies the name of the group to which the PEM agent on this instance will be assigned. If not specified it defaults to the value of `pem_agent_group`.
 - `monitoring_cluster` specifies the name of the cluster to which the Postgres server on this instance will be assigned. If not specified, no cluster will be assigned/created.
 - `monitoring_agent_cluster` specifies the name of the cluster to which the PEM agent on this instance will be assigned. If not specified, no cluster will be assigned/created.
+- `monitoring_profile_name` and `monitoring_profile_id` specify the name or ID of the PEM profile to apply to the Postgres server on this instance. The profile must already exist on the PEM server. If not specified, no profile option is passed.
+- `monitoring_agent_profile_name` and `monitoring_agent_profile_id` specify the name or ID of the PEM profile to apply to the PEM agent on this instance. The profile must already exist on the PEM server. If not specified, no profile option is passed.
 
 !!!Note
 PEM only permits a given cluster name to exist in a single group, so some combinations of these values are not viable.
@@ -304,6 +316,32 @@ your `instance_defaults` contains a setting such as `type` which is only
 valid for `platform: aws` you must move that setting out of
 `instance_defaults` and into only the instances which use the AWS platform.
 !!!
+
+### Upgrading clusters that use a shared PEM server
+
+`tpaexec upgrade` never changes a shared PEM server (see [Shared Barman
+or shared PEM clusters](tpaexec-upgrade.md#shared-barman-or-shared-pem-clusters)):
+
+- Run `tpaexec upgrade --components=pem-server` from the cluster that
+  deployed the PEM server (where the instance is not declared
+  `pem_shared`). From any other cluster, naming `pem-server` in
+  `--components` aborts the upgrade with a message to that effect, and
+  `--components=all` skips the PEM server with a warning.
+
+- Upgrade the PEM agents before the PEM server. EDB's [PEM upgrade
+  instructions](https://www.enterprisedb.com/docs/pem/latest/upgrading/upgrading_pem_installation/upgrading_pem_installation_linux_rpm/)
+  are to upgrade the agent package on every monitored node first, then
+  the PEM server package, which also upgrades the agent on the server
+  host. With a shared PEM server that means:
+
+    1. Run `tpaexec upgrade --components=pem-agent` in each cluster
+       that uses the shared PEM server. TPA cannot do this across
+       clusters for you.
+    2. Run `tpaexec upgrade --components=pem-server` (or
+       `--components=all`) in the cluster that deployed the PEM server.
+
+- As for `tpaexec deploy`, export `EDB_PEM_CREDENTIALS_FILE` before
+  running `tpaexec upgrade` on a cluster that uses a shared PEM server.
 
 ## Connecting to the PEM UI
 

@@ -15,7 +15,7 @@ TPA can install and configure the following major components.
 
 * EPAS (EDB Postgres Advanced Server)
 
-* PGD 5, 4, 3.7
+* EDB Postgres® AI Distributed (PGD) 5, 4, 3.7
 
 * pglogical 3, 2 (open source)
 

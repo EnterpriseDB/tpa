@@ -70,7 +70,9 @@ jobs:
           exit 1
 
   build-ee-images:
-    runs-on: ubuntu-latest
+    # edb-python312 (installed by install-requirements) is not available on
+    # ubuntu-26.04, which ubuntu-latest now points to.
+    runs-on: ubuntu-24.04
     strategy:
       matrix:
         ee: ${{ fromJSON(github.event.inputs.ee_images_list) }}
@@ -193,6 +195,7 @@ jobs:
       gh-app-id: ${{ secrets.FOUNDATION_SECURITY_APP_ID }}
       cr-password: ${{ secrets.GH_SLONIK }}
       anchore-token: ${{ secrets.ANCHORE_CI_TOKEN }}
+      watchtower-api-token: ${{ secrets.WATCHTOWER_API_TOKEN }}
 
   publish:
     runs-on: ubuntu-latest

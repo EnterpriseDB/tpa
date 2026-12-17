@@ -20,7 +20,7 @@ log_destination: "{{ log_destination }}"
 syslog_facility: "{{ syslog_facility|default('LOCAL6') }}"
 syslog_ident: "{{ syslog_ident|default('postgres') }}"
 
-log_timezone: 'UTC'
+log_timezone: "{{ log_timezone|default('UTC') }}"
 log_checkpoints: 'on'
 log_connections: "{{ log_connections|default('off') }}"
 log_disconnections: "{{ log_disconnections|default('off') }}"
@@ -82,7 +82,6 @@ checkpoint_completion_target: "{{ checkpoint_completion_target|default(0.9) }}"
 transform_null_equals: "{{ transform_null_equals|default('off') }}"
 array_nulls: "{{ array_nulls|default('on') }}"
 backslash_quote: "{{ backslash_quote|default('safe_encoding') }}"
-escape_string_warning: "{{ escape_string_warning|default('on') }}"
 lo_compat_privileges: "{{ lo_compat_privileges|default('off') }}"
 quote_all_identifiers: "{{ quote_all_identifiers|default('off') }}"
 standard_conforming_strings: "{{ standard_conforming_strings|default('on') }}"

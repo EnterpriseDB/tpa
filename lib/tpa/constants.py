@@ -68,4 +68,5 @@ POSTGRESQL_SUPPORTED_VERSIONS: Final[tuple[str, ...]] = (
     "16",
     "17",
     "18",
+    "19",
 )

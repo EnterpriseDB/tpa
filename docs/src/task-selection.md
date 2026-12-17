@@ -97,8 +97,8 @@ The following selectors are supported for either inclusion or exclusion:
 
 - bdr
 
-    Tasks related to setting up BDR, including when it is as used within
-    a PGD cluster. If this selector is excluded, TPA will still install
+    Tasks related to setting up the `bdr` extension, including when it is as used within
+      an [EDB Postgres® AI Distributed](https://www.enterprisedb.com/docs/pgd/latest/) (PGD) cluster. If this selector is excluded, TPA will still install
     and configure the extension as specified in config.yml, but won't
     create the node groups or try to join the nodes.
 
@@ -243,7 +243,7 @@ The following selectors are supported only for exclusion:
 
 - commit-scopes
 
-    Tasks related to configuration of BDR commit scopes.
+    Tasks related to configuration of PGD commit scopes.
 
 - config
 
@@ -330,7 +330,7 @@ The following selectors are supported only for exclusion:
 
 - replication-sets
 
-    Tasks related to witness-only replication sets on a BDR3 cluster.
+    Tasks related to witness-only replication sets on a PGD 3.x cluster.
 
 - repmgr-clean
 
@@ -406,11 +406,11 @@ The following selectors apply only for execution of `tpaexec test`:
 
 - camo
 
-    Tasks related to testing CAMO in a BDR or PGD cluster.
+    Tasks related to testing CAMO in a PGD cluster.
 
 - ddl
 
-    Tasks related to testing DDL in a BDR or PGD cluster.
+    Tasks related to testing DDL in a PGD cluster.
 
 - fail
 

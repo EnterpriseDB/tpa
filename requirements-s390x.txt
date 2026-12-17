@@ -4,25 +4,25 @@ cffi==2.1.1 \
     # via
     #   -r /out/requirements-s390x.in
     #   cryptography
-cryptography==50.0.1 \
-    --hash=sha256:5fe002589592ed749ce77fe0695fcbd3500dd61d7d6db5858a7544c612fa8e45 \
-    --hash=sha256:76de83fbd91ac49c0feaaa983d0748fd7a53176afac5fb3bf7478d244f0eb527 \
-    --hash=sha256:a249eb97949992184bc4fd6a629be5a68fc89187d2cad11c4f33686badc429cd
+cryptography==51.0.1 \
+    --hash=sha256:3014ecec309c8d55716d36d0541d18f0bfaf6194e3651b3d4b0a9fe56163e2f7 \
+    --hash=sha256:7970f24785bcebf7e9d96238f4762ead3f07627baf8197730bca27cd7f262d30 \
+    --hash=sha256:b1748ebfe8a32c2540eccc4e6924f7029f8f689d5edf4a76121b00ce66c40198
     # via -r /out/requirements-s390x.in
-markupsafe==3.0.3 \
-    --hash=sha256:2a8bcea224a7a20b839f3a792ef54a8378a807453b10004389c58ce2aa111da0 \
-    --hash=sha256:c8902784d302c1a441f17f8b61d1487f3cd5ed3dd25053f985b84ee48cf577c5
+markupsafe==3.0.4 \
+    --hash=sha256:bce1ba93f0bd8bfe90e5305c54ac89f3a9cb2ec735fdd66d2b2dbd967736cdf9 \
+    --hash=sha256:bd3ce56ae2cbae3ba82b683bc425cd7e48d2ed8b10f3e818186b6f5646d9271c
     # via -r /out/requirements-s390x.in
 psutil==7.2.2 \
-    --hash=sha256:1179eeb5cadd05d37a1fcde6f8189f5555d8b5fd780c535aeb78f5816e96a962 \
-    --hash=sha256:78b472d0f0d45d7532263db9cfb414511250689bbe61054f4fc55d968d3f5336
+    --hash=sha256:5723f76d32fcccf75d9a3f96e26b765d8171d2c7ba3d077e55d3567ec0f123be \
+    --hash=sha256:92b949926dcebe015cd8cd74cb93dbc03f455bcf9a7cea793f23d9d1d864f9c2
     # via -r /out/requirements-s390x.in
-pycparser==3.0 \
-    --hash=sha256:b727414169a36b7d524c1c3e31839a521725078d7b2ff038656844266160a992
+pycparser==3.12 \
+    --hash=sha256:a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e
     # via
     #   -r /out/requirements-s390x.in
     #   cffi
-pyyaml==6.0.3 \
-    --hash=sha256:0571db2658325adbd2a450c80d11b4ac71d9923384162676c3ecc8ddcf23f8d1 \
-    --hash=sha256:5fdec68f91a0c6739b380c83b951e2c72ac0197ace422360e6d5a959d8d97b2c
+pyyaml==6.0.4 \
+    --hash=sha256:9e7ec9dc75cadd392fd687cc9b8ccf7dd59ada0a991e0d14ae0fad9ecdba00c3 \
+    --hash=sha256:a2777f9c022bd06a6563ab5a7d09a10cb5c63d5f2288c98bdf104cd5e1d5380f
     # via -r /out/requirements-s390x.in

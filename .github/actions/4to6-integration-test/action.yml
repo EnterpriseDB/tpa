@@ -1,0 +1,324 @@
+# © Copyright EnterpriseDB UK Limited 2015-2026 - All rights reserved.
+
+name: Upgrade Cluster Integration Test
+description: Run an integration test upgrading a BDR4 cluster straight to PGD-X (PGD6)
+
+inputs:
+  source_directory:
+    description: "Directory where tpaexec source code is checked out on runner"
+    required: true
+  tpa_platform: # id of input
+    description: "TPA platform"
+    required: false
+    default: docker
+  tpa_architecture:
+    required: false
+    description: "TPA architecture for the initial (BDR4) cluster"
+    default: BDR-Always-ON
+  tpa_layout:
+    required: false
+    description: "TPA BDR layout"
+    default: silver
+  tpa_os:
+    required: false
+    description: "Operating System to use with TPA (--os)"
+    default: ""
+  tpa_os_version:
+    required: false
+    description: "Operating System version to use with TPA (--os-version)"
+    default: ""
+  tpa_os_image:
+    required: false
+    description: "Image to use with TPA platform"
+    default: ""
+  tpa_postgres_flavour:
+    required: true
+    description: "Postgres flavour"
+  tpa_postgres_version:
+    required: true
+    description: "Postgres version"
+  cluster:
+    required: false
+    description: "Name of the cluster directory"
+    default: "cluster"
+  tpa_proxy_routing:
+    required: false
+    description: "Connection Manager routing mode (--pgd-proxy-routing) for PGD-X"
+    default: "local"
+  tpa_edb_repo_conf:
+    required: false
+    description: "PGD repos for configure command"
+    default: ""
+  tpa_edb_repo_reconf:
+    required: false
+    description: "PGD repos for reconfigure command"
+    default: ""
+  tpa_package_cache:
+    required: false
+    description: "Enable local repo and reuse packages"
+    default: "true"
+  tpa_partial_upgrade:
+    required: false
+    description: >
+      Upgrade in two `update_hosts` batches instead of one full-cluster run
+      (TPA-1501). The first batch leaves out one BDR data node, which is
+      pinned as first_bdr_primary; the second batch upgrades the rest.
+    default: "false"
+
+runs:
+  using: "composite"
+
+  steps:
+
+    - name: Set extra arguments for initial state of cluster
+      run: |
+        CONFIGURE_EXTRA_ARGS+="--bdr-version 4"
+        echo CONFIGURE_EXTRA_ARGS="${CONFIGURE_EXTRA_ARGS}" >>$GITHUB_ENV
+      shell: bash
+
+    - uses: ./.github/actions/initialise_integration_test
+      with:
+        source_directory: ${{ inputs.source_directory }}
+        tpa_platform: ${{ inputs.tpa_platform }}
+        tpa_architecture: ${{ inputs.tpa_architecture }}
+        tpa_layout: ${{ inputs.tpa_layout }}
+        tpa_os: ${{ inputs.tpa_os }}
+        tpa_os_version: ${{ inputs.tpa_os_version }}
+        tpa_os_image: ${{ inputs.tpa_os_image }}
+        tpa_postgres_flavour: ${{ inputs.tpa_postgres_flavour }}
+        tpa_postgres_version: ${{ inputs.tpa_postgres_version }}
+        cluster: ${{ inputs.cluster }}
+        tpa_package_cache: ${{ inputs.tpa_package_cache }}
+        tpa_edb_repo: ${{ inputs.tpa_edb_repo_conf }}
+
+    - name: Initial Provision
+      working-directory: ${{ inputs.source_directory }}
+      run: ./bin/tpaexec provision "$CLUSTER" -vv
+      shell: bash
+
+    - name: Initial Deploy
+      working-directory: ${{ inputs.source_directory }}
+      run: ./bin/tpaexec deploy "$CLUSTER" -vv
+      shell: bash
+
+    # BDR4PGDX (lib/tpa/transmogrifiers/bdr4pgdx.py) converts a
+    # BDR-Always-ON/bdr_version-4 cluster straight to PGD-X in a single
+    # `reconfigure` invocation - there is no intermediate PGD5/Connection
+    # Manager stop like the 5to6 path requires.
+    - name: Reconfigure to PGD-X
+      working-directory: ${{ inputs.source_directory }}
+      run: |
+        echo "::group::Reconfigure cluster"
+        ./bin/tpaexec reconfigure "$CLUSTER" \
+        --architecture PGD-X \
+        --pgd-proxy-routing ${{ inputs.tpa_proxy_routing }} \
+        ${{ inputs.tpa_edb_repo_reconf != '' && format('--edb-repositories {0}',inputs.tpa_edb_repo_reconf) || '' }}
+        status=$?
+        echo "::endgroup::"
+        exit $status
+      shell: bash
+
+    - name: Download newly needed packages after reconfigure
+      working-directory: ${{ inputs.source_directory }}
+      run: |
+        echo "::group::Download reconfigure packages"
+        ./bin/tpaexec download-packages "$CLUSTER" --docker-image "$IMAGE" -vv &>"$CLUSTER"/download-reconfigure-packages
+        status=$?
+        find "$CLUSTER/local-repo" -ls
+        if [[ $status != 0 ]]; then
+          cat "$CLUSTER/download-reconfigure-packages"
+        fi
+        echo "::endgroup::"
+        exit $status
+      shell: bash {0}
+      # download-packages doesn't support SLES yet (see
+      # architectures/lib/commands/download-packages.sh), so skip it for SLES
+      # regardless of tpa_package_cache.
+      if: inputs.tpa_package_cache == 'true' && env.IMAGE_OS != 'sles'
+
+    # Log scans (TPA-1501): judging an upgrade by the playbook exit code
+    # alone misses damage that only shows in the logs. Each scan records
+    # postgres ERROR/FATAL/PANIC lines and harp error-priority journal
+    # lines on every node, and reports the messages not seen in the
+    # previous scan.
+    - name: Scan logs (pre-upgrade)
+      working-directory: ${{ inputs.source_directory }}
+      run: |
+        echo "::group::Log scan pre-upgrade"
+        ./tpa-venv/bin/python3 -I .github/scripts/scan_cluster_logs.py "$CLUSTER" pre-upgrade \
+          | tee -a "$GITHUB_STEP_SUMMARY"
+        echo "::endgroup::"
+      shell: bash
+      if: always()
+
+    # tpaexec upgrade auto-detects a bdr_version-4 cluster (see
+    # architectures/PGD-X/commands/upgrade.yml's bdr4_major_version_upgrade
+    # fact) and forks to architectures/PGD-X/upgrade_major_4to6.yml -
+    # there's no need to name the playbook directly.
+    - name: Run Upgrade command
+      working-directory: ${{ inputs.source_directory }}
+      run: |
+        echo "::group::Upgrade cluster"
+        ./bin/tpaexec upgrade "$CLUSTER" -vv -e enable_proxy_monitoring=yes
+        status=$?
+        echo "::endgroup::"
+        exit $status
+      shell: bash
+      if: inputs.tpa_partial_upgrade != 'true'
+
+    - name: Scan logs (after-upgrade)
+      working-directory: ${{ inputs.source_directory }}
+      run: |
+        echo "::group::Log scan after-upgrade"
+        ./tpa-venv/bin/python3 -I .github/scripts/scan_cluster_logs.py "$CLUSTER" after-upgrade pre-upgrade \
+          | tee -a "$GITHUB_STEP_SUMMARY"
+        echo "::endgroup::"
+      shell: bash
+      if: always() && inputs.tpa_partial_upgrade != 'true'
+
+    # Partial upgrade (TPA-1501): the same cluster is upgraded by two
+    # separate `tpaexec upgrade` runs, each scoped with update_hosts.
+    # preferred_first_bdr_primary is passed on both runs so the node
+    # that is left out of batch 1 really is first_bdr_primary.
+    - name: Select hosts for the partial upgrade batches
+      id: partial-hosts
+      working-directory: ${{ inputs.source_directory }}
+      run: |
+        ./tpa-venv/bin/python3 -I .github/scripts/select_partial_upgrade_hosts.py \
+          "$CLUSTER/config.yml" | tee -a "$GITHUB_OUTPUT"
+      shell: bash
+      if: inputs.tpa_partial_upgrade == 'true'
+
+    - name: Run Upgrade command, batch 1 (all BDR nodes except the primary)
+      working-directory: ${{ inputs.source_directory }}
+      run: |
+        echo "::group::Upgrade cluster, batch 1"
+        ./bin/tpaexec upgrade "$CLUSTER" -vv -e enable_proxy_monitoring=yes \
+          -e preferred_first_bdr_primary=${{ steps.partial-hosts.outputs.primary }} \
+          -e update_hosts=${{ steps.partial-hosts.outputs.batch1 }}
+        status=$?
+        echo "::endgroup::"
+        exit $status
+      shell: bash
+      if: inputs.tpa_partial_upgrade == 'true'
+
+    - name: Scan logs (after-batch1)
+      working-directory: ${{ inputs.source_directory }}
+      run: |
+        echo "::group::Log scan after-batch1"
+        ./tpa-venv/bin/python3 -I .github/scripts/scan_cluster_logs.py "$CLUSTER" after-batch1 pre-upgrade \
+          | tee -a "$GITHUB_STEP_SUMMARY"
+        echo "::endgroup::"
+      shell: bash
+      if: always() && inputs.tpa_partial_upgrade == 'true'
+
+    - name: Record cluster state (after-batch1)
+      working-directory: ${{ inputs.source_directory }}
+      run: |
+        echo "::group::Cluster state after-batch1"
+        ./bin/tpaexec cmd "$CLUSTER" "${BDR_HOSTS:-all}" -m shell -a \
+          'sudo -u postgres psql -d bdrdb -X -x -c "select bdr.bdr_version() as bdr_version" -c "select * from bdr.node_group_summary" -c "select node_name, node_group_name, protocol_version from bdr.group_raft_details" 2>&1; systemctl is-active harp-proxy harp-manager 2>&1; true' \
+          | tee "$CLUSTER/state-after-batch1.txt" | tee -a "$GITHUB_STEP_SUMMARY"
+        echo "::endgroup::"
+      env:
+        BDR_HOSTS: ${{ steps.partial-hosts.outputs.bdr_hosts }}
+      shell: bash
+      continue-on-error: true
+      if: always() && inputs.tpa_partial_upgrade == 'true'
+
+    # Nodes outside batch 1 still run BDR 4 and harp-proxy still
+    # routes for them, so the proxy must not have been retired yet.
+    - name: Check that harp-proxy is still running after batch 1
+      working-directory: ${{ inputs.source_directory }}
+      run: |
+        echo "::group::harp-proxy state after batch 1"
+        ./bin/tpaexec cmd "$CLUSTER" "${HARP_HOSTS:?harp host list missing}" \
+          -m shell -a 'systemctl is-active harp-proxy'
+        status=$?
+        echo "::endgroup::"
+        exit $status
+      env:
+        HARP_HOSTS: ${{ steps.partial-hosts.outputs.harp_hosts }}
+      shell: bash
+      if: inputs.tpa_partial_upgrade == 'true'
+
+    - name: Run Upgrade command, batch 2 (the primary and non-BDR nodes)
+      working-directory: ${{ inputs.source_directory }}
+      run: |
+        echo "::group::Upgrade cluster, batch 2"
+        ./bin/tpaexec upgrade "$CLUSTER" -vv -e enable_proxy_monitoring=yes \
+          -e preferred_first_bdr_primary=${{ steps.partial-hosts.outputs.primary }} \
+          -e update_hosts=${{ steps.partial-hosts.outputs.batch2 }}
+        status=$?
+        echo "::endgroup::"
+        exit $status
+      shell: bash
+      if: inputs.tpa_partial_upgrade == 'true'
+
+    - name: Scan logs (after-batch2)
+      working-directory: ${{ inputs.source_directory }}
+      run: |
+        echo "::group::Log scan after-batch2"
+        ./tpa-venv/bin/python3 -I .github/scripts/scan_cluster_logs.py "$CLUSTER" after-batch2 after-batch1 \
+          | tee -a "$GITHUB_STEP_SUMMARY"
+        echo "::endgroup::"
+      shell: bash
+      if: always() && inputs.tpa_partial_upgrade == 'true'
+
+    - name: Record cluster state (after-batch2)
+      working-directory: ${{ inputs.source_directory }}
+      run: |
+        echo "::group::Cluster state after-batch2"
+        ./bin/tpaexec cmd "$CLUSTER" "${BDR_HOSTS:-all}" -m shell -a \
+          'sudo -u postgres psql -d bdrdb -X -x -c "select bdr.bdr_version() as bdr_version" -c "select * from bdr.node_group_summary" -c "select node_name, node_group_name, protocol_version from bdr.group_raft_details" 2>&1; systemctl is-active harp-proxy harp-manager 2>&1; true' \
+          | tee "$CLUSTER/state-after-batch2.txt" | tee -a "$GITHUB_STEP_SUMMARY"
+        echo "::endgroup::"
+      env:
+        BDR_HOSTS: ${{ steps.partial-hosts.outputs.bdr_hosts }}
+      shell: bash
+      continue-on-error: true
+      if: always() && inputs.tpa_partial_upgrade == 'true'
+
+    - name: Record Postgres service state (before test)
+      working-directory: ${{ inputs.source_directory }}
+      run: |
+        echo "::group::Postgres service state before the test"
+        ./bin/tpaexec cmd "$CLUSTER" "${BDR_HOSTS:-all}" -m shell -a \
+          'echo "== $(hostname): postgres is $(systemctl is-active postgres 2>&1)"; systemctl status postgres --no-pager 2>&1 | head -15; journalctl -u postgres --no-pager -n 25 2>&1; true' \
+          | tee -a "$GITHUB_STEP_SUMMARY"
+        echo "::endgroup::"
+      env:
+        BDR_HOSTS: ${{ steps.partial-hosts.outputs.bdr_hosts }}
+      shell: bash
+      continue-on-error: true
+      if: always()
+
+    - name: Run Test
+      working-directory: ${{ inputs.source_directory }}
+      run: |
+        echo "::group::Test upgraded cluster"
+        ./bin/tpaexec test "$CLUSTER" -vv --excluded-tasks=pgbench
+        status=$?
+        echo "::endgroup::"
+        exit $status
+      shell: bash
+
+    - name: Record Postgres service state (after failed test)
+      working-directory: ${{ inputs.source_directory }}
+      run: |
+        echo "::group::Postgres service state after the failed test"
+        ./bin/tpaexec cmd "$CLUSTER" "${BDR_HOSTS:-all}" -m shell -a \
+          'echo "== $(hostname): postgres is $(systemctl is-active postgres 2>&1)"; systemctl status postgres --no-pager 2>&1 | head -15; journalctl -u postgres --no-pager -n 25 2>&1; true' \
+          | tee -a "$GITHUB_STEP_SUMMARY"
+        echo "::endgroup::"
+      env:
+        BDR_HOSTS: ${{ steps.partial-hosts.outputs.bdr_hosts }}
+      shell: bash
+      continue-on-error: true
+      if: failure()
+
+    - uses: ./.github/actions/finalise_integration_test
+      with:
+        source_directory: ${{ inputs.source_directory }}
+        cluster: ${{ env.CLUSTER }}
+      if: always()

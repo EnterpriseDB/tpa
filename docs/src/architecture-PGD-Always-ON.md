@@ -5,10 +5,10 @@ description: Configuring a PGD-Always-ON cluster with TPA.
 # PGD-Always-ON
 
 !!! Note
-This architecture is for Postgres Distributed 5 only. 
+This architecture is for [EDB Postgres® AI Distributed](https://www.enterprisedb.com/docs/pgd/5.9/) (PGD) 5 only. 
 If you require PGD 4 or 3.7 please use [BDR-Always-ON](architecture-BDR-Always-ON.md).
 
-EDB Postgres Distributed 5 in an Always-ON configuration,
+PGD 5 in an Always-ON configuration,
 suitable for use in test and production.
 
 This architecture requires an EDB subscription. 
@@ -122,10 +122,19 @@ routing will make every proxy route to a single write leader, elected
 amongst all available data nodes across all locations.
 
 You may optionally specify `--bdr-database dbname` to set the name of
-the database with BDR enabled (default: bdrdb).
+the database with PGD enabled (default: bdrdb).
 
 You may optionally specify `--enable-camo` to set two data nodes in
 each region as CAMO partners.
+
+PGD's commit scope group evaluation only counts `data` nodes: a witness,
+logical standby (`readonly`), or subscriber-only node sharing a location
+with a CAMO pair is ignored by CAMO and does not count toward or against
+the required pair. However, `tpaexec configure` does not currently
+provide a flag to add such a node alongside `--enable-camo` in a fresh
+PGD-Always-ON build; today that topology is only produced by
+reconfiguring a [BDR-Always-ON "platinum"](architecture-BDR-Always-ON.md)
+cluster to PGD-Always-ON.
 
 You may optionally specify `--enable-pgd-probes [{http, https}]` to
 enable http(s) api endpoints that will allow to easily probe proxy's health.

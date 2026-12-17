@@ -32,6 +32,14 @@ _tpaexec_command() {
             --download-dir)
                 download_dir=${1:?"path to download directory not provided"}
                 shift
+                # The directory is bind-mounted into the downloader
+                # container, and Docker takes a relative source path to be
+                # the name of a volume, so make it absolute. tpaexec has
+                # already changed to the cluster directory by this point,
+                # so a relative path is taken relative to that.
+                if [[ $download_dir != /* ]]; then
+                    download_dir="$PWD/$download_dir"
+                fi
                 OPTS+=('-e' "download_dir=$download_dir")
                 ;;
             --exclude-packages)
@@ -91,7 +99,8 @@ subdirectory of your cluster's local-repo base directory,
 e.g., local-repo/Debian/10 or local-repo/RedHat/8.
 
 Use '--download-dir /path/to/base/directory' to use a base directory
-other than $(pwd)/local-repo.
+other than the cluster's local-repo. A relative path is taken relative
+to the cluster directory.
 
 Use '--exclude-packages pkg1,pkg2,pkg3,…' to remove packages from the
 list of packages to download.

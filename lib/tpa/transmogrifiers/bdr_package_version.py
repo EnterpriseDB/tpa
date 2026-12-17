@@ -34,7 +34,6 @@ from ..checkresult import CheckResult
 from ..exceptions import ConfigureError
 from ..transmogrifier import Transmogrifier, opt
 
-
 # Default value for the read-only proxy port. Matches the configure-side
 # default of --proxy-read-only-port in lib/tpaexec/architectures/pgd_always_on.py.
 DEFAULT_READ_LISTEN_PORT = 6433
@@ -78,9 +77,12 @@ class BdrPackageVersion(Transmogrifier):
             **opt(
                 "--bdr-package-version",
                 dest="bdr_package_version",
+                nargs="?",
                 default=None,
                 help="record bdr_package_version in config.yml and apply any "
-                "configuration options that the chosen version requires",
+                "configuration options that the chosen version requires; "
+                "without a value, remove any existing pin so the next "
+                "upgrade installs the latest version",
             ),
         }
 
@@ -140,6 +142,16 @@ class BdrPackageVersion(Transmogrifier):
         arg_version = self._arg_version()
         if arg_version is not None:
             cluster.vars["bdr_package_version"] = arg_version
+        else:
+            # No --bdr-package-version this run: don't let a pin from a
+            # previous major-version line silently block the next
+            # `tpaexec upgrade` (see docs/src/tpaexec-upgrade.md's "Pin
+            # and review package versions" section -- a stale pin makes
+            # upgrade a no-op instead of installing the new major
+            # version, since the installed package already "satisfies"
+            # the old request). Drop it so package selection floats to
+            # the latest available version instead.
+            cluster.vars.pop("bdr_package_version", None)
 
         if self._needs_read_listen_port(cluster):
             self._apply_read_listen_port(cluster)
@@ -150,6 +162,11 @@ class BdrPackageVersion(Transmogrifier):
         arg_version = self._arg_version()
         if arg_version is not None:
             items.append(f"Set bdr_package_version to {arg_version}")
+        elif cluster.vars.get("bdr_package_version") is not None:
+            items.append(
+                "Remove bdr_package_version so the next upgrade installs "
+                "the latest available version"
+            )
 
         if self._needs_read_listen_port(cluster):
             proxy_options = cluster.vars.get("default_pgd_proxy_options") or {}
@@ -176,19 +193,24 @@ class BdrPackageVersion(Transmogrifier):
         for both the eventual cluster state (after our apply has run)
         and the description-time view of it.
 
+        The effective version is the --bdr-package-version arg alone,
+        never a pre-existing cluster.vars["bdr_package_version"]: apply()
+        always clears that key when no arg is given (see apply()), so
+        treating it as 'effective' here would disagree with what apply()
+        is about to do, and --describe would predict the wrong state.
+
         Raises ConfigureError if the effective version string can't be
         parsed. check() catches that early for an arg supplied on the
         command line; here we let it propagate so a malformed value
-        that slipped through (e.g. hand-edited into config.yml) surfaces
-        cleanly during apply() or --describe rather than being silently
-        treated as 'latest'.
+        surfaces cleanly during apply() or --describe rather than being
+        silently treated as 'latest'.
         """
         if not self._will_use_pgd_proxy(cluster):
             return False
-        effective = self._arg_version() or cluster.vars.get("bdr_package_version")
-        if effective is None:
+        arg_version = self._arg_version()
+        if arg_version is None:
             return True
-        return _package_version_at_least(effective, BDR_WITH_READ_LISTEN_PORT)
+        return _package_version_at_least(arg_version, BDR_WITH_READ_LISTEN_PORT)
 
     def _will_use_pgd_proxy(self, cluster):
         """Return True if the cluster will use pgd-proxy after apply.

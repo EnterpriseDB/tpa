@@ -22,13 +22,18 @@
   command: |
     /usr/edb/pem/agent/bin/pemworker \
     --register-barman \
-    --api-url https://{{ inventory_hostname }} \
+    --api-url https://{{ inventory_hostname }}:{{ pg_backup_api_ssl_port|default(_pgbapi_default_port) }} \
     --description 'Barman {{ inventory_hostname }}' \
     --ssl-crt {{ pemagent_barman_ssl_client_cert_file }} \
     --ssl-key {{ pemagent_barman_ssl_client_key_file }} \
     --ssl-ca-crt {{ pemagent_barman_ssl_ca_file }} \
     --owner {{ hostvars[pem_server].postgres_user }} \
     -c {{ pem_agent_config_path }}
+  vars:
+    # Mirrors pg_backup_api_ssl_port's default in
+    # roles/pgbackupapi/service/defaults/main.yml, in case that role
+    # hasn't been loaded earlier in this same play.
+    _pgbapi_default_port: "{{ ('pem-server' in role)|ternary(8443, 443) }}"
 
   notify: 'Restart pemagent'
 

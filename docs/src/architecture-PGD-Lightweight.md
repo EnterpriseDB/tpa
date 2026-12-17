@@ -5,10 +5,10 @@ description: Configuring a PGD Lightweight cluster with TPA.
 # PGD Lightweight
 
 !!! Note
-    This architecture is for Postgres Distributed 5 only.
+        This architecture is for [EDB Postgres® AI Distributed](https://www.enterprisedb.com/docs/pgd/5.9/) (PGD) 5 only.
     If you require PGD 4 or 3.7 please use [BDR-Always-ON](architecture-BDR-Always-ON.md).
 
-    EDB Postgres Distributed 5 in a Lightweight configuration,
+        PGD 5 in a Lightweight configuration,
     suitable for use in test and production.
 
     This architecture requires an EDB subscription.
@@ -91,7 +91,7 @@ to add).
 Global routing will make every proxy route to a single write leader, elected amongst all available data nodes across all locations.
 
 You may optionally specify `--bdr-database dbname` to set the name of
-the database with BDR enabled (default: bdrdb).
+the database with PGD enabled (default: bdrdb).
 
 You may optionally specify `--enable-pgd-probes [{http, https}]` to
 enable http(s) api endpoints that will allow to easily probe proxy's health.

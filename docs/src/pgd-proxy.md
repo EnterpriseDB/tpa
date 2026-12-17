@@ -1,5 +1,5 @@
 ---
-description: Incorporating pgd-proxy into your TPA deployed PGD 5 cluster.
+description: Incorporating pgd-proxy into your TPA deployed EDB Postgres® AI Distributed 5 cluster.
 ---
 # pgd-proxy
 
@@ -27,7 +27,7 @@ like `2:...`.
 ## Configuring pgd-proxy
 
 TPA will install and configure pgd-proxy for the PGD-Always-ON
-architecture with PGD 5 on any instance with `pgd-proxy` in its `role`.
+architecture with [EDB Postgres® AI Distributed](https://www.enterprisedb.com/docs/pgd/5.9/) (PGD) 5 on any instance with `pgd-proxy` in its `role`.
 
 (By default, the [PGD-Always-ON architecture](architecture-PGD-Always-ON.md)
 will run `pgd-proxy` on all the data nodes in every location, but you

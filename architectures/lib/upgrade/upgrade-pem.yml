@@ -16,17 +16,9 @@
 - import_playbook: "{{ tpa_dir }}/architectures/lib/dynamic_groups.yml"
   tags: always
 
-- name: Run clusterwide checks before upgrade
-  any_errors_fatal: true
-  max_fail_percentage: 0
-  become_user: root
-  become: yes
-  environment: "{{ target_environment }}"
-  hosts: all
-  tasks:  
-  - name: Ensure upgrade is not invoked for a shared PEM cluster
-    fail: "Upgrading PEM is not supported for shared PEM servers"
-    when: (pem_shared|default(false)) is true
+# Refuses to upgrade a shared PEM server from this cluster.
+- name: Import upgrade precondition checks
+  import_playbook: "{{ tpa_dir }}/architectures/common/playbooks/upgrade_preconditions.yml"
 
 - name: Check if edb-pem-agent version can be upgraded on PEM agents
   any_errors_fatal: true

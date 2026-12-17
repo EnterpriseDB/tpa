@@ -19,7 +19,7 @@ architecture or platform.
 
 You can even combine packaged installations of certain components with
 source builds of others. For example, you can install Postgres from
-packages and compile pglogical and PGD from source, but package
+packages and compile pglogical and [EDB Postgres® AI Distributed](https://www.enterprisedb.com/docs/pgd/latest/) (PGD) from source, but package
 dependencies would prevent installing pglogical from source and PGD from
 packages.
 
@@ -43,7 +43,7 @@ tpaexec configure ~/clusters/speedy -a BDR-Always-ON          \
 
 As above, but set up a cluster that builds 2ndQPostgres source code from
 the official git repository and uses the given local work trees to build
-pglogical and BDR. This feature is specific to Docker:
+pglogical and PGD. This feature is specific to Docker:
 
 ```shell
 tpaexec configure ~/clusters/speedy                           \
@@ -62,7 +62,7 @@ reuse build directories. (Otherwise the build directory is emptied
 before starting the build.)
 
 Read on for a detailed explanation of how to build Postgres, pglogical,
-BDR, and other components with custom locations and build parameters.
+PGD, and other components with custom locations and build parameters.
 
 ## Configuration
 
@@ -71,14 +71,14 @@ There are two aspects to configuring source builds.
 If you just want a cluster running a particular combination of sources,
 run `tpaexec configure` to generate a configuration with sensible
 defaults to download, compile, and install the components you select.
-You can build Postgres or Postgres Extended, pglogical, and BDR, and specify
+You can build Postgres or Postgres Extended, pglogical, and PGD, and specify
 branch names to build from, as shown in the examples above.
 
 The underlying mechanism is capable of much more than the command-line
 options allow. By editing config.yml, you can clone different source
 repositories, change the build location, specify different configure or
 build parameters, redefine the build commands entirely, and so on. You
-can, therefore, build things other than Postgres, pglogical, and BDR.
+can, therefore, build things other than Postgres, pglogical, and PGD.
 
 The available options are documented here:
 

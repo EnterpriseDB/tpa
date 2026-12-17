@@ -1,0 +1,8 @@
+---
+
+# © Copyright EnterpriseDB UK Limited 2015-2026 - All rights reserved.
+
+# Marker used to comment out this cluster's scheduled-backup cron entries
+# on a shared Barman server for the duration of an upgrade (see
+# pause-backups.yml and resume-backups.yml).
+barman_upgrade_pause_marker: "TPA-UPGRADE-PAUSED"

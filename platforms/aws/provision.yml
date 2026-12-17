@@ -274,15 +274,93 @@
 # the gateway for the rest of the cluster, and set up an SSH tunnel
 # through it. Then only one instance would need internet access. We
 # don't currently support this, however.
+#
+# The route table contains a default route to the igw. To add routes of
+# your own (e.g., to a VPC peering connection), set ec2_vpc_routes, either
+# as a list that applies to every region, or as a map from region to list:
+#
+#   ec2_vpc_routes:
+#     eu-west-1:
+#       - {dest: 10.34.0.0/16, vpc_peering_connection_id: pcx-xxxxxxxx}
+#
+# The entries are passed unchanged to the routes parameter of
+# amazon.aws.ec2_vpc_route_table. We remove any route that is not in the
+# list, so routes added to this table by hand do not survive a provision.
+#
+# To use only your own routes, and not the default one, also set
+#
+#   ec2_vpc_routes_replace_defaults: yes
+#
+# After this task:
+#
+# ec2_route_table_routes[region] → list of routes for the region's table
+
+- name: Validate ec2_vpc_routes
+  assert:
+    that:
+      - ec2_instance_reachability|default('private') == 'public'
+    fail_msg: >-
+      ec2_vpc_routes and ec2_vpc_routes_replace_defaults configure the
+      route table that we create when ec2_instance_reachability is public;
+      they have no effect otherwise
+  when: ec2_vpc_routes is defined or ec2_vpc_routes_replace_defaults is defined
+  tags: [aws, vpc, route]
+
+- name: Ensure ec2_vpc_routes refers only to regions in use
+  assert:
+    that:
+      - ec2_vpc_routes.keys()|list|difference(aws_regions)|length == 0
+    fail_msg: >-
+      ec2_vpc_routes mentions regions that the cluster does not use:
+      {{ ec2_vpc_routes.keys()|list|difference(aws_regions) }}
+  when:
+    - ec2_vpc_routes is defined
+    - ec2_vpc_routes is mapping
+  tags: [aws, vpc, route]
+
+- name: Ensure every route in ec2_vpc_routes has a destination
+  assert:
+    that:
+      - item is mapping
+      - "'dest' in item"
+    fail_msg: >-
+      Every entry in ec2_vpc_routes must specify at least dest: {{ item }}
+  with_items: >-
+    {{
+      ec2_vpc_routes|default([]) if ec2_vpc_routes|default([]) is not mapping
+      else ec2_vpc_routes.values()|select|flatten(levels=1)|list
+    }}
+  tags: [aws, vpc, route]
+
+- name: Collect the routes for each region's route table
+  set_fact:
+    ec2_route_table_routes: >-
+      {{ ec2_route_table_routes|default({})|combine({r: routes}) }}
+  vars:
+    default_routes:
+      - dest: 0.0.0.0/0
+        gateway_id: igw
+    configured_routes: >-
+      {{
+        ec2_vpc_routes|default([]) if ec2_vpc_routes|default([]) is not mapping
+        else ec2_vpc_routes.get(r)|default([], true)
+      }}
+    routes: >-
+      {{
+        configured_routes if ec2_vpc_routes_replace_defaults|default(false)|bool
+        else default_routes + configured_routes
+      }}
+  with_items: "{{ aws_regions }}"
+  loop_control:
+    loop_var: r
+  tags: [aws, vpc, route]
 
 - name: Create routing tables in each region
   amazon.aws.ec2_vpc_route_table:
     region: "{{ region }}"
     vpc_id: "{{ ec2_region_vpcs[region] }}"
     subnets: "{{ ec2_subnets[region]|map('extract',ec2_region_subnets[region])|list }}"
-    routes:
-      - dest: 0.0.0.0/0
-        gateway_id: igw
+    routes: "{{ ec2_route_table_routes[region] }}"
     tags:
       Name: "{{ cluster_name }}/{{ region }}/routes"
       Description: "Automatically created for {{ cluster_name }} in {{ region }}"
@@ -291,7 +369,8 @@
   when:
     - ec2_instance_reachability|default('private') == 'public'
     - ec2_region_subnets is not defined or
-      ec2_subnets != ec2_cached_subnets|default(None)
+      ec2_subnets != ec2_cached_subnets|default(None) or
+      ec2_route_table_routes != ec2_cached_route_table_routes|default(None)
   loop_control:
     loop_var: region
   register: route_tables
@@ -313,6 +392,18 @@
     - route_tables is defined
     - not item is skipped
     - ec2_instance_reachability|default('private') == 'public'
+  tags: [aws, vpc, route]
+
+# We cache the routes we applied, so that a cached provision notices when
+# they have changed in config.yml.
+
+- include_tasks: ../common/set-provisioning-vars.yml
+  vars:
+    variables:
+      ec2_cached_route_table_routes: "{{ ec2_route_table_routes }}"
+  when:
+    - ec2_instance_reachability|default('private') == 'public'
+    - ec2_route_table_routes != ec2_cached_route_table_routes|default(None)
   tags: [aws, vpc, route]
 
 # Each instance may be associated with one or more security groups

@@ -8,13 +8,18 @@
       - role|contains('barman')
       - enable_pg_backup_api|default(False)|bool
 
+# This runs standalone (tpaexec test doesn't load the pgbackupapi role),
+# so it can't read pg_backup_api_ssl_port as a role default -- mirror its
+# definition in roles/pgbackupapi/service/defaults/main.yml here instead.
 - name: Hit pg-backup-api diagnose endpoint
   uri:
-    url: https://{{inventory_hostname}}/diagnose
+    url: "https://{{ inventory_hostname }}:{{ pg_backup_api_ssl_port|default(_pgbapi_default_port) }}/diagnose"
     method: GET
     client_cert: /etc/tpa/pg-backup-api/pg-backup-user.crt
     client_key: /etc/tpa/pg-backup-api/pg-backup-user.key
     return_content: yes
+  vars:
+    _pgbapi_default_port: "{{ ('pem-server' in role)|ternary(8443, 443) }}"
   register: pgbapi_diagnose
   become: true
 

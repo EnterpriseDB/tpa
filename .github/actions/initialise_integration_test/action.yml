@@ -30,6 +30,10 @@ inputs:
     required: false
     description: "pgd-proxy proxy routing"
     default: local
+  tpa_standalone_proxy:
+    required: false
+    description: "Add pgd-proxy nodes separate from the bdr nodes, for PGD-Always-ON"
+    default: "false"
   tpa_edb_repo:
     required: false
     description: edb-repositories to use for configure
@@ -171,6 +175,9 @@ runs:
             --pgd-proxy-routing ${{ inputs.tpa_proxy_routing }}
             --add-witness-only-location c
           )
+          if [ "${{ inputs.tpa_standalone_proxy }}" == "true" ]; then
+            CONFIGURE_OPTS+=(--add-proxy-nodes-per-location 1)
+          fi
         fi
         if [ -n "${{ inputs.tpa_os }}" ] ;then
           CONFIGURE_OPTS+=(--os "${{ inputs.tpa_os }}")
@@ -214,8 +221,11 @@ runs:
             CONFIGURE_OPTS+=(--enable-pem)
           fi
         fi
-        # If package caching is enabled we enforce use of local repo
-        if [ "${{ inputs.tpa_package_cache }}" == "true" ] ;then
+        # If package caching is enabled we enforce use of local repo.
+        # download-packages (and so the local repo cache) doesn't support
+        # SLES yet (see architectures/lib/commands/download-packages.sh), so
+        # skip this for SLES images regardless of the requested setting.
+        if [ "${{ inputs.tpa_package_cache }}" == "true" ] && [[ "${IMAGE_OS,,}" != "sles" ]] ;then
           CONFIGURE_OPTS+=(--use-local-repo-only)
         fi
 
@@ -329,7 +339,9 @@ runs:
         restore-keys: |
           local-repo-${{ env.IMAGE_OS }}-${{ env.IMAGE_VERSION }}-${{ github.ref_name }}
           local-repo-${{ env.IMAGE_OS }}-${{ env.IMAGE_VERSION }}
-      if: inputs.tpa_package_cache == 'true'
+      # download-packages doesn't support SLES yet, so there is no local
+      # repo to cache for it regardless of tpa_package_cache.
+      if: inputs.tpa_package_cache == 'true' && env.IMAGE_OS != 'sles'
 
     - name: Populate the package cache
       working-directory: ${{ inputs.source_directory }}
@@ -344,4 +356,7 @@ runs:
         echo "::endgroup::"
         exit $status
       shell: bash {0}
-      if: inputs.tpa_package_cache == 'true'
+      # download-packages exits 1 unconditionally for SLES images (see
+      # architectures/lib/commands/download-packages.sh) - skip it rather
+      # than fail, regardless of tpa_package_cache.
+      if: inputs.tpa_package_cache == 'true' && env.IMAGE_OS != 'sles'

@@ -30,6 +30,8 @@ on:
         default: false
 
 env:
+  # modules that el8 cannot build (e.g. cryptography needs OpenSSL 3)
+  EL8_UNBUILDABLE_MODULES: cryptography
   CLOUDSMITH_BUILD_DEPENDENCIES_API_KEY: ${{ secrets.CLOUDSMITH_BUILD_DEPENDENCIES_API_KEY }}
   EDB_SUBSCRIPTION_TOKEN: ${{ secrets.CLOUDSMITH_READ_ALL }}
   FOUNDATION_TUNNEL_LOGIN: ${{ secrets.FOUNDATION_TUNNEL_LOGIN }}
@@ -42,7 +44,7 @@ env:
 jobs:
 
   main:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     if: ${{ github.event.pull_request.merged == true || github.event_name == 'workflow_dispatch' }}
     strategy:
       matrix:
@@ -84,21 +86,21 @@ jobs:
           name: new_requirements${{ matrix.variant }}
           path: requirements${{ matrix.variant }}.txt
 
-  compile:
+  # The three compile jobs run in sequence. The wheels shared by
+  # requirements.txt and requirements-rh8.txt must be built on the oldest
+  # platform able to do it (el8), otherwise a wheel linked against the el9
+  # glibc ends up in the index and does not import on el8.
+  #
+  # 1. el9 builds only what el8 cannot build, so that those wheels exist
+  #    before the el8 job resolves the rh8 requirements
+  compile-prebuild:
     needs: [main]
     runs-on: ubuntu-latest
     strategy:
       matrix:
         architecture: [ppc64le, s390x]
-        distro: [el]
-        distro-version: [8, 9]
-    outputs:
-      changed: ${{ steps.dependencies.outputs.changed }}
-    env:
-      FILENAME_SUFFIX: ${{ matrix.distro-version == '8' && '-rh8' || '' }}
     steps:
       - name: Checkout source TPA repository
-        id: checkout-source
         uses: actions/checkout@v7
         with:
           repository: EnterpriseDB/tpa-internal
@@ -112,20 +114,123 @@ jobs:
           token: ${{ env.GITHUB_TOKEN }}
           path: foundation
 
-      - name: Download generated requirements.txt
+      - uses: ./.github/actions/compile-requirements
+        with:
+          architecture: ${{ matrix.architecture }}
+          distro-version: 9
+          filename-suffix: '-rh8'
+          only-modules: ${{ env.EL8_UNBUILDABLE_MODULES }}
+
+      - name: tmux
+        if: ${{ failure() }}
+        uses: mxschmitt/action-tmate@v3
+        timeout-minutes: 15
+
+  # 2. el8 builds all the other rh8 wheels, they are portable to el9
+  compile-rh8:
+    needs: [main, compile-prebuild]
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        architecture: [ppc64le, s390x]
+    steps:
+      - name: Checkout source TPA repository
+        uses: actions/checkout@v7
+        with:
+          repository: EnterpriseDB/tpa-internal
+          token: ${{ env.GITHUB_TOKEN }}
+
+      - name: Checkout foundation repository branch/tag ${{ env.FOUNDATION_VER }}
+        uses: actions/checkout@v7
+        with:
+          repository: EnterpriseDB/foundation-packaging
+          ref: ${{ env.FOUNDATION_VER }}
+          token: ${{ env.GITHUB_TOKEN }}
+          path: foundation
+
+      - uses: ./.github/actions/compile-requirements
+        with:
+          architecture: ${{ matrix.architecture }}
+          distro-version: 8
+          filename-suffix: '-rh8'
+          skip-modules: ${{ env.EL8_UNBUILDABLE_MODULES }}
+
+      - name: tmux
+        if: ${{ failure() }}
+        uses: mxschmitt/action-tmate@v3
+        timeout-minutes: 15
+
+  # 3. el9 builds what is left for requirements.txt, reusing the el8 wheels
+  compile:
+    needs: [main, compile-rh8]
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        architecture: [ppc64le, s390x]
+    steps:
+      - name: Checkout source TPA repository
+        uses: actions/checkout@v7
+        with:
+          repository: EnterpriseDB/tpa-internal
+          token: ${{ env.GITHUB_TOKEN }}
+
+      - name: Checkout foundation repository branch/tag ${{ env.FOUNDATION_VER }}
+        uses: actions/checkout@v7
+        with:
+          repository: EnterpriseDB/foundation-packaging
+          ref: ${{ env.FOUNDATION_VER }}
+          token: ${{ env.GITHUB_TOKEN }}
+          path: foundation
+
+      - uses: ./.github/actions/compile-requirements
+        with:
+          architecture: ${{ matrix.architecture }}
+          distro-version: 9
+          filename-suffix: ''
+
+      - name: tmux
+        if: ${{ failure() }}
+        uses: mxschmitt/action-tmate@v3
+        timeout-minutes: 15
+
+  # safeguard: wheels may have been built on el9 (or skipped on el8), so check
+  # from an el8 container that every module in the rh8 requirements can be
+  # resolved, installed and, for compiled ones, imported on this platform
+  verify-rh8:
+    needs: [compile-rh8]
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        architecture: [ppc64le, s390x]
+        distro: [el]
+        distro-version: [8]
+    steps:
+      - name: Checkout source TPA repository
+        uses: actions/checkout@v7
+        with:
+          repository: EnterpriseDB/tpa-internal
+          token: ${{ env.GITHUB_TOKEN }}
+
+      - name: Checkout foundation repository branch/tag ${{ env.FOUNDATION_VER }}
+        uses: actions/checkout@v7
+        with:
+          repository: EnterpriseDB/foundation-packaging
+          ref: ${{ env.FOUNDATION_VER }}
+          token: ${{ env.GITHUB_TOKEN }}
+          path: foundation
+
+      # the compile job only shares a file when something changed, otherwise
+      # the one committed in the repository is already up to date
+      - name: Download generated requirements for rh8
+        continue-on-error: true
         uses: actions/download-artifact@v8
         with:
-          name: new_requirements${{ env.FILENAME_SUFFIX }}
+          name: requirements-${{ matrix.architecture }}-rh8
           path: ${{ github.workspace }}
-
 
       - name: Setup container
         uses: ./foundation/actions/linux/container/setup
         with:
-          # TEMPORARY: re-testing the native s390x executor on this
-          # throwaway branch (force-qemu was added ~Feb 2026 to work
-          # around native s390x runners timing out for no apparent
-          # reason). Restore the force-qemu line above if that recurs.
           architecture: ${{ matrix.architecture }}
           distro: ${{ matrix.distro }}
           distro-version: ${{ matrix.distro-version }}
@@ -133,28 +238,19 @@ jobs:
           additional-options: >
             --volume ${{ github.workspace }}:/home/runner/tpa
 
-      - name: Execute script in container
+      - name: Verify rh8 modules are available and importable
         uses: ./foundation/actions/linux/container/execute
-        env:
-          FILENAME_SUFFIX: ${{ matrix.distro-version == '8' && '-rh8' || '' }}
         with:
+          # variables are set inline: the execute action does not pass the
+          # step env into the container
           script: |
             cd tpa
-            bash .github/workflows/requirements/check-build-dependencies.sh
-
-      - name: tmux
-        if: ${{ failure() }}
-        uses: mxschmitt/action-tmate@v3
-        timeout-minutes: 15
+            FILENAME_SUFFIX=-rh8 VERIFY_ONLY=true \
+              bash .github/workflows/requirements/check-build-dependencies.sh
 
       - name: Nuke container
+        if: ${{ always() }}
         uses: ./foundation/actions/linux/container/destroy
-
-      - name: Share generated arch specific requirement files
-        uses: actions/upload-artifact@v7
-        with:
-          name: requirements-${{ matrix.architecture }}${{ env.FILENAME_SUFFIX}}
-          path: ${{ github.workspace }}/packages/requirements-${{ matrix.architecture }}${{ env.FILENAME_SUFFIX }}.*
 
   # we update the main collections/requirements.yml but not the RH8-specific
   # one, because we would always get unwanted updates. So the RH8-specific file
@@ -212,7 +308,7 @@ jobs:
 
 
   requirements:
-    needs: [compile, list-collections]
+    needs: [compile, compile-rh8, verify-rh8, list-collections]
     name: Requirements update
     runs-on: ubuntu-22.04
     steps:
